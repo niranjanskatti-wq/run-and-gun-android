@@ -1,7 +1,16 @@
 import { aimDirectionFromAxes, type AimDirection, type Facing } from '../entities/EntityTypes';
 import { INPUT_CONFIG } from './Config';
 
-export type TouchButton = 'fire' | 'jump' | 'grenade' | 'swap' | 'pause' | 'confirm';
+export type TouchButton =
+  | 'fire'
+  | 'jump'
+  | 'grenade'
+  | 'swap'
+  | 'armory'
+  | 'ordnance'
+  | 'killstreak'
+  | 'pause'
+  | 'confirm';
 export type InputDevice = 'keyboard' | 'touch' | 'gamepad';
 
 export interface InputSnapshot {
@@ -14,6 +23,9 @@ export interface InputSnapshot {
   readonly jumpPressed: boolean;
   readonly grenadePressed: boolean;
   readonly swapWeaponPressed: boolean;
+  readonly armoryPressed: boolean;
+  readonly ordnanceTogglePressed: boolean;
+  readonly killstreakPressed: boolean;
   readonly pausePressed: boolean;
   readonly confirmPressed: boolean;
   readonly activeDevice: InputDevice;
@@ -29,6 +41,9 @@ const KEY_CODES = {
   jump: ['KeyK', 'KeyX', 'Space'],
   grenade: ['KeyG', 'ShiftLeft', 'ShiftRight'],
   swap: ['KeyQ', 'Tab'],
+  armory: ['KeyB'],
+  ordnance: ['KeyC', 'KeyE'],
+  killstreak: ['KeyV'],
   pause: ['Escape', 'KeyP'],
   confirm: ['Enter', 'Space'],
 } as const;
@@ -58,6 +73,9 @@ export class InputManager {
     jump: false,
     grenade: false,
     swap: false,
+    armory: false,
+    ordnance: false,
+    killstreak: false,
     pause: false,
     confirm: false,
   };
@@ -66,6 +84,9 @@ export class InputManager {
   private prevJumpHeld = false;
   private prevGrenadeHeld = false;
   private prevSwapHeld = false;
+  private prevArmoryHeld = false;
+  private prevOrdnanceHeld = false;
+  private prevKillstreakHeld = false;
   private prevPauseHeld = false;
   private prevConfirmHeld = false;
 
@@ -73,6 +94,9 @@ export class InputManager {
   private latchedJumpPressed = false;
   private latchedGrenadePressed = false;
   private latchedSwapPressed = false;
+  private latchedArmoryPressed = false;
+  private latchedOrdnancePressed = false;
+  private latchedKillstreakPressed = false;
   private latchedPausePressed = false;
   private latchedConfirmPressed = false;
 
@@ -121,6 +145,9 @@ export class InputManager {
       if (button === 'jump') this.latchedJumpPressed = true;
       if (button === 'grenade') this.latchedGrenadePressed = true;
       if (button === 'swap') this.latchedSwapPressed = true;
+      if (button === 'armory') this.latchedArmoryPressed = true;
+      if (button === 'ordnance') this.latchedOrdnancePressed = true;
+      if (button === 'killstreak') this.latchedKillstreakPressed = true;
       if (button === 'pause') this.latchedPausePressed = true;
       if (button === 'confirm') this.latchedConfirmPressed = true;
     }
@@ -134,6 +161,9 @@ export class InputManager {
     this.touchButtons.jump = false;
     this.touchButtons.grenade = false;
     this.touchButtons.swap = false;
+    this.touchButtons.armory = false;
+    this.touchButtons.ordnance = false;
+    this.touchButtons.killstreak = false;
     this.touchButtons.pause = false;
     this.touchButtons.confirm = false;
   }
@@ -143,6 +173,9 @@ export class InputManager {
     this.latchedJumpPressed = false;
     this.latchedGrenadePressed = false;
     this.latchedSwapPressed = false;
+    this.latchedArmoryPressed = false;
+    this.latchedOrdnancePressed = false;
+    this.latchedKillstreakPressed = false;
     this.latchedPausePressed = false;
     this.latchedConfirmPressed = false;
     const held = this.readCombinedButtons();
@@ -150,6 +183,9 @@ export class InputManager {
     this.prevJumpHeld = held.jump;
     this.prevGrenadeHeld = held.grenade;
     this.prevSwapHeld = held.swap;
+    this.prevArmoryHeld = held.armory;
+    this.prevOrdnanceHeld = held.ordnance;
+    this.prevKillstreakHeld = held.killstreak;
     this.prevPauseHeld = held.pause;
     this.prevConfirmHeld = held.confirm;
   }
@@ -196,6 +232,9 @@ export class InputManager {
     const jumpPressed = this.latchedJumpPressed || (held.jump && !this.prevJumpHeld);
     const grenadePressed = this.latchedGrenadePressed || (held.grenade && !this.prevGrenadeHeld);
     const swapWeaponPressed = this.latchedSwapPressed || (held.swap && !this.prevSwapHeld);
+    const armoryPressed = this.latchedArmoryPressed || (held.armory && !this.prevArmoryHeld);
+    const ordnanceTogglePressed = this.latchedOrdnancePressed || (held.ordnance && !this.prevOrdnanceHeld);
+    const killstreakPressed = this.latchedKillstreakPressed || (held.killstreak && !this.prevKillstreakHeld);
     const pausePressed = this.latchedPausePressed || (held.pause && !this.prevPauseHeld);
     const confirmPressed = this.latchedConfirmPressed || (held.confirm && !this.prevConfirmHeld);
 
@@ -203,6 +242,9 @@ export class InputManager {
     this.prevJumpHeld = held.jump;
     this.prevGrenadeHeld = held.grenade;
     this.prevSwapHeld = held.swap;
+    this.prevArmoryHeld = held.armory;
+    this.prevOrdnanceHeld = held.ordnance;
+    this.prevKillstreakHeld = held.killstreak;
     this.prevPauseHeld = held.pause;
     this.prevConfirmHeld = held.confirm;
 
@@ -210,6 +252,9 @@ export class InputManager {
     this.latchedJumpPressed = false;
     this.latchedGrenadePressed = false;
     this.latchedSwapPressed = false;
+    this.latchedArmoryPressed = false;
+    this.latchedOrdnancePressed = false;
+    this.latchedKillstreakPressed = false;
     this.latchedPausePressed = false;
     this.latchedConfirmPressed = false;
 
@@ -223,6 +268,9 @@ export class InputManager {
       jumpPressed,
       grenadePressed,
       swapWeaponPressed,
+      armoryPressed,
+      ordnanceTogglePressed,
+      killstreakPressed,
       pausePressed,
       confirmPressed,
       activeDevice: this.activeDevice,
@@ -237,20 +285,16 @@ export class InputManager {
     return false;
   }
 
-  private readCombinedButtons(gamepad?: GamepadState): {
-    fire: boolean;
-    jump: boolean;
-    grenade: boolean;
-    swap: boolean;
-    pause: boolean;
-    confirm: boolean;
-  } {
+  private readCombinedButtons(gamepad?: GamepadState) {
     const gp = gamepad ?? this.readGamepad();
     return {
       fire: this.isAnyKeyHeld(KEY_CODES.fire) || this.touchButtons.fire || gp.fire,
       jump: this.isAnyKeyHeld(KEY_CODES.jump) || this.touchButtons.jump || gp.jump,
       grenade: this.isAnyKeyHeld(KEY_CODES.grenade) || this.touchButtons.grenade || gp.grenade,
       swap: this.isAnyKeyHeld(KEY_CODES.swap) || this.touchButtons.swap || gp.swap,
+      armory: this.isAnyKeyHeld(KEY_CODES.armory) || this.touchButtons.armory || gp.armory,
+      ordnance: this.isAnyKeyHeld(KEY_CODES.ordnance) || this.touchButtons.ordnance,
+      killstreak: this.isAnyKeyHeld(KEY_CODES.killstreak) || this.touchButtons.killstreak,
       pause: this.isAnyKeyHeld(KEY_CODES.pause) || this.touchButtons.pause || gp.pause,
       confirm: this.isAnyKeyHeld(KEY_CODES.confirm) || this.touchButtons.confirm || gp.confirm,
     };
@@ -299,24 +343,15 @@ export class InputManager {
     const fire = (pad.buttons[2]?.pressed ?? false) || (pad.buttons[1]?.pressed ?? false);
     const grenade = (pad.buttons[3]?.pressed ?? false) || (pad.buttons[5]?.pressed ?? false);
     const swap = pad.buttons[4]?.pressed ?? false;
+    const armory = pad.buttons[8]?.pressed ?? false;
     const pause = pad.buttons[9]?.pressed ?? false;
     const confirm = pause || jump;
 
-    if (jump || fire || grenade || swap || pause) {
+    if (jump || fire || grenade || swap || armory || pause) {
       this.activeDevice = 'gamepad';
     }
 
-    return {
-      connected: true,
-      moveX,
-      moveY,
-      fire,
-      jump,
-      grenade,
-      swap,
-      pause,
-      confirm,
-    };
+    return { connected: true, moveX, moveY, fire, jump, grenade, swap, armory, pause, confirm };
   }
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
@@ -330,24 +365,15 @@ export class InputManager {
 
     if (!isFreshPress || event.repeat) return;
 
-    if ((KEY_CODES.fire as readonly string[]).includes(event.code)) {
-      this.latchedFirePressed = true;
-    }
-    if ((KEY_CODES.jump as readonly string[]).includes(event.code)) {
-      this.latchedJumpPressed = true;
-    }
-    if ((KEY_CODES.grenade as readonly string[]).includes(event.code)) {
-      this.latchedGrenadePressed = true;
-    }
-    if ((KEY_CODES.swap as readonly string[]).includes(event.code)) {
-      this.latchedSwapPressed = true;
-    }
-    if ((KEY_CODES.pause as readonly string[]).includes(event.code)) {
-      this.latchedPausePressed = true;
-    }
-    if ((KEY_CODES.confirm as readonly string[]).includes(event.code)) {
-      this.latchedConfirmPressed = true;
-    }
+    if ((KEY_CODES.fire as readonly string[]).includes(event.code)) this.latchedFirePressed = true;
+    if ((KEY_CODES.jump as readonly string[]).includes(event.code)) this.latchedJumpPressed = true;
+    if ((KEY_CODES.grenade as readonly string[]).includes(event.code)) this.latchedGrenadePressed = true;
+    if ((KEY_CODES.swap as readonly string[]).includes(event.code)) this.latchedSwapPressed = true;
+    if ((KEY_CODES.armory as readonly string[]).includes(event.code)) this.latchedArmoryPressed = true;
+    if ((KEY_CODES.ordnance as readonly string[]).includes(event.code)) this.latchedOrdnancePressed = true;
+    if ((KEY_CODES.killstreak as readonly string[]).includes(event.code)) this.latchedKillstreakPressed = true;
+    if ((KEY_CODES.pause as readonly string[]).includes(event.code)) this.latchedPausePressed = true;
+    if ((KEY_CODES.confirm as readonly string[]).includes(event.code)) this.latchedConfirmPressed = true;
   };
 
   private readonly onKeyUp = (event: KeyboardEvent): void => {
@@ -378,6 +404,7 @@ interface GamepadState {
   readonly jump: boolean;
   readonly grenade: boolean;
   readonly swap: boolean;
+  readonly armory: boolean;
   readonly pause: boolean;
   readonly confirm: boolean;
 }
@@ -390,6 +417,7 @@ const EMPTY_GAMEPAD_STATE: GamepadState = {
   jump: false,
   grenade: false,
   swap: false,
+  armory: false,
   pause: false,
   confirm: false,
 };

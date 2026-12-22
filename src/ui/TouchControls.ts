@@ -34,6 +34,7 @@ export class TouchControls {
   private readonly btnShoot: HTMLButtonElement;
   private readonly btnJump: HTMLButtonElement;
   private readonly btnGrenade: HTMLButtonElement;
+  private readonly btnCycleBomb: HTMLButtonElement;
   private readonly grenadeCountBadge: HTMLSpanElement;
 
   private joyPointerId: number | null = null;
@@ -63,15 +64,28 @@ export class TouchControls {
     const actions = document.createElement('div');
     actions.className = 'arcade-actions';
 
+    this.btnCycleBomb = document.createElement('button');
+    this.btnCycleBomb.type = 'button';
+    this.btnCycleBomb.className = 'bomb-cycle-pill';
+    this.btnCycleBomb.textContent = 'M67';
+    this.btnCycleBomb.setAttribute('aria-label', 'Cycle bomb type');
+    this.btnCycleBomb.addEventListener('pointerdown', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      this.onAnyTouch();
+      this.input.setTouchButton('ordnance', true);
+      window.setTimeout(() => this.input.setTouchButton('ordnance', false), 40);
+    });
+
     this.btnGrenade = document.createElement('button');
     this.btnGrenade.type = 'button';
     this.btnGrenade.className = 'arcade-btn-grenade';
-    this.btnGrenade.setAttribute('aria-label', 'Throw grenade');
+    this.btnGrenade.setAttribute('aria-label', 'Throw bomb or detonate C4');
     this.btnGrenade.innerHTML = GRENADE_SVG;
 
     this.grenadeCountBadge = document.createElement('span');
     this.grenadeCountBadge.className = 'grenade-btn-badge';
-    this.grenadeCountBadge.textContent = '6';
+    this.grenadeCountBadge.textContent = '8';
     this.btnGrenade.appendChild(this.grenadeCountBadge);
 
     this.btnShoot = document.createElement('button');
@@ -83,9 +97,10 @@ export class TouchControls {
     this.btnJump = document.createElement('button');
     this.btnJump.type = 'button';
     this.btnJump.className = 'arcade-btn arcade-btn-jump';
-    this.btnJump.setAttribute('aria-label', 'Jump');
+    this.btnJump.setAttribute('aria-label', 'Jump / Hold for Jetpack');
     this.btnJump.innerHTML = JUMP_ARROW_SVG;
 
+    actions.appendChild(this.btnCycleBomb);
     actions.appendChild(this.btnGrenade);
     actions.appendChild(this.btnShoot);
     actions.appendChild(this.btnJump);
@@ -114,9 +129,10 @@ export class TouchControls {
     window.addEventListener('blur', this.resetAll);
   }
 
-  setGrenadeCount(count: number): void {
-    this.grenadeCountBadge.textContent = String(count);
-    this.btnGrenade.classList.toggle('empty', count <= 0);
+  setGrenadeCount(count: number, label = 'M67', detReady = false): void {
+    this.grenadeCountBadge.textContent = detReady ? 'DET' : String(count);
+    this.btnCycleBomb.textContent = label;
+    this.btnGrenade.classList.toggle('empty', !detReady && count <= 0);
   }
 
   setVisible(visible: boolean): void {

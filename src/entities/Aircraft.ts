@@ -67,7 +67,7 @@ export class AircraftSystem {
   appendHomingTargets(out: HomingTarget[]): void {
     for (const a of this.aircraft) {
       if (a.phase === 'FLYING' && a.kind === 'JET_STRIKE') {
-        out.push({ id: a.id, x: a.x, y: a.y, priority: 6 });
+        out.push({ id: a.id, x: a.x, y: a.y, priority: 7, aerial: true });
       }
     }
   }

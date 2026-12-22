@@ -1,5 +1,11 @@
 import type { AudioHooks } from '../audio/AudioHooks';
 import type { Camera } from '../core/Camera';
+import {
+  getWeaponSpec,
+  weaponCodeToId,
+  type WeaponId,
+  type WeaponSpec,
+} from '../data/WeaponCatalog';
 import type { LevelData, WeaponCode } from '../levels/LevelTypes';
 import { PALETTE } from '../rendering/Palette';
 import { bakeCanvas, drawBakedSprite, type BakedSprite } from '../rendering/SpriteBaker';
@@ -49,12 +55,12 @@ const BARRIER_WARN_TICKS = 180;
 
 export const WEAPON_BADGE_COLORS: Record<WeaponCode, string> = {
   R: '#ff6030',
-  S: '#ff2838',
+  S: '#48ff58',
   M: '#ffaa20',
-  H: '#44dd66',
-  F: '#ff7018',
-  Z: '#d4b82c',
-  L: '#38e8ff',
+  H: '#58ff68',
+  F: '#ffd428',
+  Z: '#ff9028',
+  L: '#ffe058',
   B: '#e868ff',
 };
 
@@ -67,63 +73,145 @@ export function getBarrierColor(barrierTicks: number, tickCount: number): string
 }
 
 /**
- * Dual-slot player weapon arsenal supporting instant Primary <-> Secondary swap (Q/Tab or HUD tap).
- * Houses all 7 distinct guns + stackable Rapid Fire (R) + 15s Barrier (B).
+ * Dual-slot 34-weapon Call of Duty / Modern US Military / Next-Gen Arsenal.
+ * Supports AUTO, 3-RD BURST (M16A4), SEMI, SPINUP (M134 Minigun), CHARGE (Railgun 0.3s),
+ * BEAM DESIGNATOR (0.8s paint -> Tomahawk Cruise Missile), and BALLISTIC SHIELD deflection!
  */
 export class PlayerArsenal {
-  primary: EquippedWeapon = 'DEFAULT';
-  secondary: EquippedWeapon | null = null;
+  primary: WeaponId = 'M4A1';
+  secondary: WeaponId | null = 'M17';
   activeSlot: 0 | 1 = 0;
 
   rapidStacks = 0;
   barrierTicks = 0;
-  private cooldownTicks = 0;
-  private spreadJitterSeed = 0x12345;
+  recoilKick = 0;
+  spinTicks = 0;
+  chargeTicks = 0;
+  designateTicks = 0;
+  leverSpinTicks = 0;
 
-  get equipped(): EquippedWeapon {
+  private cooldownTicks = 0;
+  private burstRemaining = 0;
+  private burstGapTicks = 0;
+  private spreadJitterSeed = 0x12345;
+  private designatorActive = false;
+  private designatorX = 0;
+  private designatorY = 0;
+
+  get equippedId(): WeaponId {
     if (this.activeSlot === 1 && this.secondary !== null) {
       return this.secondary;
     }
     return this.primary;
   }
 
-  get inactiveWeapon(): EquippedWeapon | null {
+  get equippedSpec(): WeaponSpec {
+    return getWeaponSpec(this.equippedId);
+  }
+
+  get inactiveId(): WeaponId | null {
     return this.activeSlot === 0 ? this.secondary : this.primary;
   }
 
+  get hasBallisticShield(): boolean {
+    return this.equippedId === 'BALLISTIC_SHIELD';
+  }
+
+  get designatorBeam(): { active: boolean; x: number; y: number; progress: number } {
+    return {
+      active: this.designatorActive,
+      x: this.designatorX,
+      y: this.designatorY,
+      progress: Math.min(1, this.designateTicks / 48),
+    };
+  }
+
+  get chargeProgress(): number {
+    const spec = this.equippedSpec;
+    if (spec.fireMode !== 'CHARGE' && spec.fireMode !== 'SPINUP') return 0;
+    const t = spec.fireMode === 'CHARGE' ? this.chargeTicks : this.spinTicks;
+    return Math.min(1, t / Math.max(1, spec.spinUpTicks));
+  }
+
+  /** Backward-compatible getter for HUD/older helpers. */
+  get equipped(): EquippedWeapon {
+    const id = this.equippedId;
+    if (id === 'M249' || id === 'M240B' || id === 'M134' || id === 'GAU19') return 'M';
+    if (id === 'M1014' || id === 'AA12' || id === 'R870' || id === 'M1887' || id === 'RAY_GUN') return 'S';
+    if (id === 'JAVELIN' || id === 'STINGER' || id === 'SWITCHBLADE') return 'H';
+    if (id === 'M32_MGL' || id === 'XM25') return 'Z';
+    if (id === 'M82' || id === 'M200' || id === 'RAILGUN') return 'L';
+    return 'DEFAULT';
+  }
+
+  get inactiveWeapon(): EquippedWeapon | null {
+    return this.inactiveId ? 'DEFAULT' : null;
+  }
+
   resetFull(): void {
-    this.primary = 'DEFAULT';
-    this.secondary = null;
+    this.primary = 'M4A1';
+    this.secondary = 'M17';
     this.activeSlot = 0;
     this.rapidStacks = 0;
     this.barrierTicks = 0;
     this.cooldownTicks = 0;
+    this.burstRemaining = 0;
+    this.burstGapTicks = 0;
+    this.recoilKick = 0;
+    this.spinTicks = 0;
+    this.chargeTicks = 0;
+    this.designateTicks = 0;
+    this.designatorActive = false;
+    this.leverSpinTicks = 0;
   }
 
   resetOnDeath(): void {
-    // Classic arcade penalty: losing a life resets active slot back to Default Rifle
     if (this.activeSlot === 0) {
-      this.primary = 'DEFAULT';
+      this.primary = 'M4A1';
     } else {
-      this.secondary = null;
       this.activeSlot = 0;
     }
     this.rapidStacks = 0;
     this.barrierTicks = 0;
     this.cooldownTicks = 0;
+    this.burstRemaining = 0;
+    this.spinTicks = 0;
+    this.chargeTicks = 0;
+    this.designateTicks = 0;
+    this.designatorActive = false;
+  }
+
+  equipSlot(slot: 0 | 1, id: WeaponId, audio?: AudioHooks): void {
+    if (slot === 0) this.primary = id;
+    else this.secondary = id;
+    this.activeSlot = slot;
+    this.cooldownTicks = 2;
+    this.burstRemaining = 0;
+    this.spinTicks = 0;
+    this.chargeTicks = 0;
+    this.designateTicks = 0;
+    audio?.onWeaponSwap();
   }
 
   swapSlot(audio: AudioHooks): boolean {
     if (this.secondary === null) return false;
     this.activeSlot = this.activeSlot === 0 ? 1 : 0;
     this.cooldownTicks = 2;
+    this.burstRemaining = 0;
+    this.spinTicks = 0;
+    this.chargeTicks = 0;
+    this.designateTicks = 0;
+    this.designatorActive = false;
     audio.onWeaponSwap();
     return true;
   }
 
   tick(): void {
     if (this.cooldownTicks > 0) this.cooldownTicks -= 1;
+    if (this.burstGapTicks > 0) this.burstGapTicks -= 1;
     if (this.barrierTicks > 0) this.barrierTicks -= 1;
+    if (this.recoilKick > 0) this.recoilKick = Math.max(0, this.recoilKick - 0.55);
+    if (this.leverSpinTicks > 0) this.leverSpinTicks -= 1;
   }
 
   applyPickup(code: WeaponCode, audio: AudioHooks): void {
@@ -136,25 +224,109 @@ export class PlayerArsenal {
       this.barrierTicks = BARRIER_DURATION_TICKS;
       return;
     }
-
-    // Fill secondary slot automatically if player carries only 1 weapon
-    if (this.secondary === null && this.primary !== 'DEFAULT' && this.primary !== code) {
-      this.secondary = code;
-      this.activeSlot = 1;
-    } else if (this.activeSlot === 0) {
-      if (this.secondary === null && this.primary !== code && this.primary !== 'DEFAULT') {
-        this.secondary = this.primary;
-      }
-      this.primary = code;
-    } else {
-      this.secondary = code;
-    }
+    const mapped = weaponCodeToId(code);
+    if (!mapped) return;
+    if (this.activeSlot === 0) this.primary = mapped;
+    else this.secondary = mapped;
     this.cooldownTicks = 0;
+    this.burstRemaining = 0;
   }
 
-  private nextSpreadOffset(): number {
+  private nextRand(): number {
     this.spreadJitterSeed = (this.spreadJitterSeed * 1664525 + 1013904223) >>> 0;
-    return (this.spreadJitterSeed / 0xffffffff - 0.5) * 0.1;
+    return this.spreadJitterSeed / 0xffffffff - 0.5;
+  }
+
+  private emitSpecShot(
+    spec: WeaponSpec,
+    originX: number,
+    originY: number,
+    aimDir: AimDirection,
+    rapidMult: number,
+    speedMult: number,
+    projectiles: ProjectileSystem,
+    particles: ParticleSystem,
+    audio: AudioHooks,
+    camera?: Camera,
+  ): void {
+    const vec = AIM_VECTORS[aimDir];
+    const muzzleX = originX + vec.x * 15;
+    const muzzleY = originY + vec.y * 15;
+    const baseAngle = Math.atan2(vec.y, vec.x);
+
+    if (spec.behavior === 'RAILGUN') {
+      projectiles.spawnPlayerBullet(
+        'RAILGUN',
+        muzzleX,
+        muzzleY,
+        vec.x,
+        vec.y,
+        spec.bulletSpeed,
+        spec.damage,
+        spec.radius,
+        true,
+        spec.splashRadius,
+        spec.projectileColor,
+        spec.coreColor,
+      );
+      particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, '#88ffff');
+      camera?.shake(4.4, 0.22);
+    } else if (spec.behavior === 'BUCKSHOT') {
+      for (let i = 0; i < spec.pellets; i++) {
+        const t = spec.pellets > 1 ? i / (spec.pellets - 1) - 0.5 : 0;
+        const rad = baseAngle + ((t * spec.spreadDeg + this.nextRand() * 3) * Math.PI) / 180;
+        projectiles.spawnPlayerBullet(
+          'BUCKSHOT',
+          muzzleX,
+          muzzleY,
+          Math.cos(rad),
+          Math.sin(rad),
+          spec.bulletSpeed * speedMult * (0.94 + Math.abs(this.nextRand()) * 0.14),
+          spec.damage,
+          spec.radius,
+          spec.piercing,
+          spec.splashRadius,
+          spec.projectileColor,
+          spec.coreColor,
+        );
+      }
+      particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, spec.muzzleColor);
+      if (spec.id === 'M1887') this.leverSpinTicks = 12;
+    } else {
+      const spreadRad = ((this.nextRand() * spec.spreadDeg * 2) * Math.PI) / 180;
+      const rad = baseAngle + spreadRad;
+      const kind =
+        spec.behavior === 'BULLET' || spec.behavior === 'DESIGNATOR'
+          ? 'DEFAULT'
+          : spec.behavior === 'TRACER'
+            ? 'TRACER'
+            : spec.behavior;
+      projectiles.spawnPlayerBullet(
+        kind,
+        muzzleX,
+        muzzleY,
+        Math.cos(rad),
+        Math.sin(rad),
+        spec.bulletSpeed * speedMult,
+        spec.damage,
+        spec.radius,
+        spec.piercing,
+        spec.splashRadius,
+        spec.projectileColor,
+        spec.coreColor,
+      );
+      particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, spec.muzzleColor);
+      if (spec.behavior === 'JAVELIN' || spec.behavior === 'STINGER' || spec.behavior === 'SWITCHBLADE') {
+        particles.spawnTrailPuff(originX - vec.x * 10, originY - vec.y * 8, '#dce4f0', 5);
+      }
+    }
+
+    this.recoilKick = spec.recoilKick;
+    if (spec.recoilKick >= 1.8) {
+      camera?.shake(spec.recoilKick * 0.85, 0.09);
+    }
+    audio.onShootProfile(spec.audio);
+    void rapidMult;
   }
 
   tryFire(
@@ -168,108 +340,105 @@ export class PlayerArsenal {
     audio: AudioHooks,
     camera?: Camera,
   ): boolean {
-    const wep = this.equipped;
-    const wantsShot = wep === 'M' || wep === 'F' ? fireHeld : firePressed || fireHeld;
-    if (!wantsShot || this.cooldownTicks > 0) return false;
-
+    const spec = this.equippedSpec;
     const rapidMult = 1 + this.rapidStacks * 0.25;
-    const speedMult = 1 + this.rapidStacks * 0.22;
-    const vec = AIM_VECTORS[aimDir];
-    const muzzleX = originX + vec.x * 13;
-    const muzzleY = originY + vec.y * 13;
+    const speedMult = 1 + this.rapidStacks * 0.2;
+    this.designatorActive = false;
 
-    switch (wep) {
-      case 'DEFAULT': {
-        const baseCd = firePressed ? 7 : 10;
-        this.cooldownTicks = Math.max(4, Math.round(baseCd / rapidMult));
-        projectiles.spawnPlayerBullet('DEFAULT', muzzleX, muzzleY, vec.x, vec.y, 265 * speedMult, 1, 2);
-        particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, PALETTE.logoYellow);
-        break;
-      }
-      case 'M': {
-        // Rotary-style high-RPM tracers with slight tactical spread
-        this.cooldownTicks = Math.max(2, Math.round(4 / rapidMult));
-        const angle = Math.atan2(vec.y, vec.x) + this.nextSpreadOffset();
-        projectiles.spawnPlayerBullet(
-          'M',
-          muzzleX,
-          muzzleY,
-          Math.cos(angle),
-          Math.sin(angle),
-          310 * speedMult,
-          1.4,
-          3,
-        );
-        particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, PALETTE.logoOrange);
-        break;
-      }
-      case 'S': {
-        // Iconic 5-bullet wide crimson plasma fan
-        this.cooldownTicks = Math.max(7, Math.round(13 / rapidMult));
-        const baseAngle = Math.atan2(vec.y, vec.x);
-        for (const deg of [-30, -15, 0, 15, 30]) {
-          const rad = baseAngle + (deg * Math.PI) / 180;
+    // 1. Tactical Laser Target Designator (0.8s paint -> Precision Tomahawk Strike!)
+    if (spec.fireMode === 'BEAM') {
+      if (fireHeld) {
+        const vec = AIM_VECTORS[aimDir];
+        this.designatorActive = true;
+        this.designatorX = originX + vec.x * 190;
+        this.designatorY = originY + vec.y * 190;
+        this.designateTicks += 1;
+        if (this.designateTicks % 12 === 1) audio.onShootProfile(spec.audio);
+        if (this.designateTicks >= spec.spinUpTicks) {
+          this.designateTicks = 0;
           projectiles.spawnPlayerBullet(
-            'S',
-            muzzleX,
-            muzzleY,
-            Math.cos(rad),
-            Math.sin(rad),
-            245 * speedMult,
-            1.6,
-            4,
+            'TOMAHAWK',
+            originX,
+            -24,
+            vec.x * 0.4,
+            1,
+            260,
+            16,
+            5,
+            false,
+            60,
+            '#ffaa28',
+            '#ffffff',
           );
+          audio.onKillstreakLaunch();
+          camera?.shake(2.8, 0.16);
+          return true;
         }
-        particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, PALETTE.bandBright);
-        break;
+      } else {
+        this.designateTicks = 0;
       }
-      case 'H': {
-        // Whistling shoulder-fired Homing Missile
-        this.cooldownTicks = Math.max(10, Math.round(19 / rapidMult));
-        projectiles.spawnPlayerBullet('H', muzzleX, muzzleY, vec.x, vec.y, 170 * speedMult, 3.8, 4, false, 24);
-        particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, '#e8ffea');
-        particles.spawnTrailPuff(muzzleX - vec.x * 4, muzzleY - vec.y * 4, '#ffffff', 4);
-        break;
-      }
-      case 'F': {
-        // Roaring continuous Flamethrower fireball stream
-        this.cooldownTicks = Math.max(2, Math.round(3 / rapidMult));
-        const angle = Math.atan2(vec.y, vec.x) + this.nextSpreadOffset() * 0.8;
-        projectiles.spawnPlayerBullet(
-          'F',
-          muzzleX,
-          muzzleY,
-          Math.cos(angle),
-          Math.sin(angle),
-          175 * speedMult,
-          1.35,
-          4,
-          true,
-        );
-        particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, PALETTE.logoOrange);
-        break;
-      }
-      case 'Z': {
-        // Heavy Bazooka / RPG warhead w/ huge armor-piercing splash radius
-        this.cooldownTicks = Math.max(13, Math.round(24 / rapidMult));
-        projectiles.spawnPlayerBullet('Z', muzzleX, muzzleY, vec.x, vec.y, 215 * speedMult, 7.5, 5, false, 44);
-        particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, PALETTE.logoYellow);
-        particles.spawnTrailPuff(originX - vec.x * 9, originY - vec.y * 9, '#d8e0ec', 5); // backblast smoke!
-        camera?.shake(1.8, 0.1);
-        break;
-      }
-      case 'L': {
-        // Piercing Rail Laser beam w/ screen micro-shake
-        projectiles.cancelActiveLasers();
-        this.cooldownTicks = Math.max(8, Math.round(14 / rapidMult));
-        projectiles.spawnPlayerBullet('L', muzzleX, muzzleY, vec.x, vec.y, 355 * speedMult, 4.5, 3, true);
-        particles.spawnMuzzleFlash(muzzleX, muzzleY, vec.x, vec.y, PALETTE.starCyan);
-        camera?.shake(1.2, 0.07);
-        break;
-      }
+      return false;
     }
 
-    audio.onShoot(wep, aimDir);
+    // 2. US Navy Railgun (0.3s high-pitched capacitor charge!)
+    if (spec.fireMode === 'CHARGE') {
+      if (fireHeld && this.cooldownTicks === 0) {
+        if (this.chargeTicks === 0 || this.chargeTicks === 9) audio.onRailgunCharge();
+        this.chargeTicks += 1;
+        if (this.chargeTicks >= spec.spinUpTicks) {
+          this.chargeTicks = 0;
+          this.cooldownTicks = Math.max(10, Math.round(spec.cooldownTicks / rapidMult));
+          this.emitSpecShot(spec, originX, originY, aimDir, rapidMult, speedMult, projectiles, particles, audio, camera);
+          return true;
+        }
+      } else if (!fireHeld) {
+        this.chargeTicks = 0;
+      }
+      return false;
+    }
+
+    // 3. M134 Minigun (0.25s barrel spin-up!)
+    if (spec.fireMode === 'SPINUP') {
+      if (fireHeld) {
+        if (this.spinTicks < spec.spinUpTicks) {
+          if (this.spinTicks % 5 === 0) audio.onMinigunSpin();
+          this.spinTicks += 1;
+          return false;
+        }
+        if (this.cooldownTicks <= 0) {
+          this.cooldownTicks = Math.max(1, Math.round(spec.cooldownTicks / rapidMult));
+          this.emitSpecShot(spec, originX, originY, aimDir, rapidMult, speedMult, projectiles, particles, audio, camera);
+          return true;
+        }
+      } else {
+        this.spinTicks = Math.max(0, this.spinTicks - 2);
+      }
+      return false;
+    }
+
+    // 4. M16A4 3-Round Burst
+    if (spec.fireMode === 'BURST3') {
+      if (this.burstRemaining > 0 && this.burstGapTicks <= 0) {
+        this.burstRemaining -= 1;
+        this.burstGapTicks = spec.burstGapTicks;
+        this.emitSpecShot(spec, originX, originY, aimDir, rapidMult, speedMult, projectiles, particles, audio, camera);
+        return true;
+      }
+      if ((firePressed || fireHeld) && this.cooldownTicks <= 0 && this.burstRemaining === 0) {
+        this.burstRemaining = 2;
+        this.burstGapTicks = spec.burstGapTicks;
+        this.cooldownTicks = Math.max(7, Math.round(spec.cooldownTicks / rapidMult));
+        this.emitSpecShot(spec, originX, originY, aimDir, rapidMult, speedMult, projectiles, particles, audio, camera);
+        return true;
+      }
+      return false;
+    }
+
+    // 5. Standard AUTO / SEMI firing
+    const wantsShot = spec.fireMode === 'AUTO' ? fireHeld : firePressed || fireHeld;
+    if (!wantsShot || this.cooldownTicks > 0) return false;
+    this.cooldownTicks = Math.max(2, Math.round(spec.cooldownTicks / rapidMult));
+    this.emitSpecShot(spec, originX, originY, aimDir, rapidMult, speedMult, projectiles, particles, audio, camera);
     return true;
   }
 }
@@ -398,7 +567,7 @@ export class WeaponEntitiesSystem {
 
       const podRect: Rect = { x: pod.x, y: pod.y, w: 24, h: 24 };
       for (const bullet of projectiles.playerBullets) {
-        if (!bullet.active) continue;
+        if (!bullet.active || bullet.kind === 'ALLIED') continue;
         if (bullet.piercing && bullet.lastHitId === pod.id) continue;
         const bRect = projectiles.getBulletRect(bullet.x, bullet.y, bullet.radius);
         if (!rectsOverlap(bRect, podRect)) continue;
@@ -452,7 +621,7 @@ export class WeaponEntitiesSystem {
 
       const capRect: Rect = { x: cap.x - 11, y: cap.y - 7, w: 22, h: 14 };
       for (const bullet of projectiles.playerBullets) {
-        if (!bullet.active) continue;
+        if (!bullet.active || bullet.kind === 'ALLIED') continue;
         const bRect = projectiles.getBulletRect(bullet.x, bullet.y, bullet.radius);
         if (!rectsOverlap(bRect, capRect)) continue;
 

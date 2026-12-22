@@ -1,13 +1,16 @@
 import type { AudioHooks } from '../audio/AudioHooks';
 import type { Camera } from '../core/Camera';
+import type { DifficultyMode } from '../core/Storage';
 import type { LevelData } from '../levels/LevelTypes';
 import { PALETTE } from '../rendering/Palette';
 import { bakeCanvas, drawBakedSprite, type BakedSprite } from '../rendering/SpriteBaker';
+import type { CombatDirector } from '../systems/KillstreakSystem';
 import type { ParticleSystem } from '../systems/ParticleSystem';
 import type { ProjectileSystem } from '../systems/ProjectileSystem';
 import { rectsOverlap, type Rect } from './EntityTypes';
+import { snapTo8WayVector } from './SoldierAI';
 
-export type EnemyKind = 'RUNNER' | 'SNIPER' | 'TURRET' | 'WALL_CANNON';
+export type EnemyKind = 'RUNNER' | 'RIFLEMAN' | 'HEAVY' | 'SNIPER' | 'TURRET' | 'WALL_CANNON';
 
 export interface EnemyEntity {
   id: string;
@@ -22,12 +25,15 @@ export interface EnemyEntity {
   activated: boolean;
   spawnGraceTicks: number;
   flashTicks: number;
-  /** 12 discrete angles (0..11) for rotating turrets/cannons. */
   angleStep: number;
+  aimDirX: number;
+  aimDirY: number;
+  crouching: boolean;
   fireCooldown: number;
   burstRemaining: number;
   burstSpacing: number;
   telegraphTicks: number;
+  grenadeCooldown: number;
   animTicks: number;
   grounded: boolean;
 }
@@ -42,7 +48,6 @@ function bakeRunnerFrame(stride: number): BakedSprite {
       ctx.scale(-1, 1);
     }
     const ox = 11;
-    // Helmet & head (red combat uniform matching Image 1)
     ctx.fillStyle = '#000000';
     ctx.fillRect(ox - 4, 1, 8, 8);
     ctx.fillStyle = PALETTE.bandBright;
@@ -52,17 +57,15 @@ function bakeRunnerFrame(stride: number): BakedSprite {
     ctx.fillStyle = '#000000';
     ctx.fillRect(ox + 2, 6, 1, 1);
 
-    // Red armored torso & backpack
     ctx.fillStyle = '#000000';
     ctx.fillRect(ox - 6, 9, 11, 9);
     ctx.fillStyle = PALETTE.bandDark;
-    ctx.fillRect(ox - 5, 10, 4, 6); // backpack
+    ctx.fillRect(ox - 5, 10, 4, 6);
     ctx.fillStyle = PALETTE.bandBright;
     ctx.fillRect(ox - 2, 10, 6, 7);
     ctx.fillStyle = '#ff9888';
     ctx.fillRect(ox, 11, 3, 2);
 
-    // Dynamic sprinting legs with crisp white combat boots (matching Image 1!)
     const poses: readonly [number, number, number, number][] = [
       [-6, 26, 6, 25],
       [-2, 27, 2, 24],
@@ -84,17 +87,13 @@ function bakeRunnerFrame(stride: number): BakedSprite {
         ctx.fillStyle = back ? '#401818' : '#181820';
         ctx.fillRect(lx - 1, ly, 2, 2);
       }
-      // Bright white boots
       ctx.fillStyle = '#000000';
       ctx.fillRect(ox + footX - 2, footY - 1, 6, 4);
       ctx.fillStyle = '#f8f8ff';
       ctx.fillRect(ox + footX - 1, footY, 4, 2);
     }
-
-    // Swinging forward arm
     ctx.fillStyle = PALETTE.skinMid;
     ctx.fillRect(ox + 2, 11 + (stride % 2), 4, 3);
-
     ctx.restore();
   };
 
@@ -116,7 +115,6 @@ function bakeSniperSprite(): BakedSprite {
       ctx.scale(-1, 1);
     }
     const ox = 11;
-    // Helmet & visor
     ctx.fillStyle = '#000000';
     ctx.fillRect(ox - 4, 1, 8, 8);
     ctx.fillStyle = PALETTE.bandDark;
@@ -126,7 +124,6 @@ function bakeSniperSprite(): BakedSprite {
     ctx.fillStyle = PALETTE.skinLight;
     ctx.fillRect(ox - 1, 6, 4, 2);
 
-    // Armored jacket
     ctx.fillStyle = '#000000';
     ctx.fillRect(ox - 5, 9, 10, 10);
     ctx.fillStyle = PALETTE.podDark;
@@ -134,7 +131,6 @@ function bakeSniperSprite(): BakedSprite {
     ctx.fillStyle = PALETTE.bandBright;
     ctx.fillRect(ox - 3, 11, 6, 5);
 
-    // Kneeling braced legs + white boots
     ctx.fillStyle = '#000000';
     ctx.fillRect(ox - 5, 19, 10, 9);
     ctx.fillStyle = PALETTE.podMid;
@@ -143,7 +139,6 @@ function bakeSniperSprite(): BakedSprite {
     ctx.fillStyle = '#f8f8ff';
     ctx.fillRect(ox - 5, 26, 5, 3);
     ctx.fillRect(ox + 1, 26, 5, 3);
-
     ctx.restore();
   };
   return {
@@ -157,7 +152,6 @@ function bakeSniperSprite(): BakedSprite {
 function bakeTurretBase(isWallCannon: boolean): BakedSprite {
   const size = 24;
   const canvas = bakeCanvas(size, size, (ctx) => {
-    // Octagonal steel turret housing
     ctx.fillStyle = '#000000';
     ctx.fillRect(2, 0, 20, 24);
     ctx.fillRect(0, 2, 24, 20);
@@ -168,13 +162,11 @@ function bakeTurretBase(isWallCannon: boolean): BakedSprite {
     ctx.fillRect(4, 3, 16, 16);
     ctx.fillStyle = PALETTE.podWhite;
     ctx.fillRect(5, 3, 12, 2);
-    // Corner rivets
     ctx.fillStyle = PALETTE.podShadow;
     ctx.fillRect(4, 4, 2, 2);
     ctx.fillRect(18, 4, 2, 2);
     ctx.fillRect(4, 18, 2, 2);
     ctx.fillRect(18, 18, 2, 2);
-    // Center red lens socket
     ctx.fillStyle = '#000000';
     ctx.fillRect(7, 7, 10, 10);
     ctx.fillStyle = PALETTE.falconDark;
@@ -186,8 +178,13 @@ function bakeTurretBase(isWallCannon: boolean): BakedSprite {
 }
 
 /**
- * Manages Stage 1 Enemy Roster (Red Foot Soldiers, Cliff Snipers, Rotating Turrets/Cannons)
- * with spawn grace zones, readable high-contrast bullets, water splash reactions, and difficulty scaling.
+ * Phase 7 Contra-Style Enemy Roster & AI Overhaul:
+ * Every soldier shoots dynamically across all 8 Contra aim directions with articulated rifle bar!
+ * - RUNNER: Sprints while running-and-gunning, drops to crouch bursts, jumps & shoots mid-air!
+ * - RIFLEMAN: Tactical cover bursts + telegraphed enemy grenade tosses!
+ * - HEAVY: Slow advancing armored trooper w/ Riot Shield (deflects frontal small arms!) + 3-way Contra fan!
+ * - SNIPER: High-ledge 8-way sharpshooter with bright muzzle-gleam telegraph!
+ * - TURRET / WALL_CANNON: 12-angle armored emplacements.
  */
 export class EnemySystem {
   enemies: EnemyEntity[] = [];
@@ -207,33 +204,48 @@ export class EnemySystem {
   reset(level: LevelData, loopNumber: number): void {
     const hpBonus = Math.max(0, loopNumber - 1) * 2;
     this.enemies = [];
-    for (const marker of level.enemySpawns) {
+    for (let i = 0; i < level.enemySpawns.length; i++) {
+      const marker = level.enemySpawns[i]!;
       if (marker.type === 'BOSS_CORE') continue;
+      // Upgrade select spawns into Tactical Riflemen & Heavy Shield Troopers for rich Contra firefights
+      const kind: EnemyKind =
+        marker.type === 'RUNNER' && i % 4 === 2
+          ? 'HEAVY'
+          : marker.type === 'RUNNER' && i % 3 === 1
+            ? 'RIFLEMAN'
+            : marker.type;
+
       this.enemies.push({
         id: marker.id,
-        kind: marker.type,
+        kind,
         x: marker.x,
         y: marker.y,
         vx: 0,
         vy: 0,
         facing: marker.facing,
         hp:
-          marker.type === 'RUNNER'
-            ? 1
-            : marker.type === 'SNIPER'
-              ? 2 + Math.floor(hpBonus / 2)
-              : marker.type === 'TURRET'
-                ? 5 + hpBonus
-                : 6 + hpBonus,
+          kind === 'HEAVY'
+            ? 8 + hpBonus
+            : kind === 'RUNNER'
+              ? 1
+              : kind === 'RIFLEMAN' || kind === 'SNIPER'
+                ? 2 + Math.floor(hpBonus / 2)
+                : kind === 'TURRET'
+                  ? 5 + hpBonus
+                  : 6 + hpBonus,
         alive: true,
         activated: false,
         spawnGraceTicks: 18,
         flashTicks: 0,
-        angleStep: 6, // pointing left initially
-        fireCooldown: marker.type === 'SNIPER' ? 50 : 65,
+        angleStep: 6,
+        aimDirX: marker.facing,
+        aimDirY: 0,
+        crouching: false,
+        fireCooldown: kind === 'SNIPER' ? 50 : kind === 'HEAVY' ? 75 : 58 + (i % 4) * 14,
         burstRemaining: 0,
         burstSpacing: 0,
         telegraphTicks: 0,
+        grenadeCooldown: 210,
         animTicks: 0,
         grounded: true,
       });
@@ -242,9 +254,6 @@ export class EnemySystem {
     this.runnerSeq = 0;
   }
 
-  /**
-   * Spawns an active sniper defender onto the fortress upper parapet during the boss fight.
-   */
   spawnParapetSniper(x: number, y: number, idSuffix: number): void {
     this.enemies.push({
       id: `boss-sniper-${idSuffix}`,
@@ -260,35 +269,43 @@ export class EnemySystem {
       spawnGraceTicks: 24,
       flashTicks: 0,
       angleStep: 6,
+      aimDirX: -1,
+      aimDirY: 0,
+      crouching: false,
       fireCooldown: 55,
       burstRemaining: 0,
       burstSpacing: 0,
       telegraphTicks: 0,
+      grenadeCooldown: 999,
       animTicks: 0,
       grounded: true,
     });
   }
 
-  spawnGroundRunner(x: number, y: number): void {
+  spawnGroundRunner(x: number, y: number, kind: 'RUNNER' | 'RIFLEMAN' | 'HEAVY' = 'RUNNER'): void {
     this.runnerSeq += 1;
     this.enemies.push({
       id: `para-run-${this.runnerSeq}`,
-      kind: 'RUNNER',
+      kind,
       x,
       y,
       vx: -62,
       vy: 0,
       facing: -1,
-      hp: 1,
+      hp: kind === 'HEAVY' ? 8 : kind === 'RIFLEMAN' ? 2 : 1,
       alive: true,
       activated: true,
       spawnGraceTicks: 16,
       flashTicks: 0,
       angleStep: 6,
-      fireCooldown: 999,
+      aimDirX: -1,
+      aimDirY: 0,
+      crouching: false,
+      fireCooldown: kind === 'HEAVY' ? 68 : 48,
       burstRemaining: 0,
       burstSpacing: 0,
       telegraphTicks: 0,
+      grenadeCooldown: 180,
       animTicks: 0,
       grounded: true,
     });
@@ -297,8 +314,8 @@ export class EnemySystem {
   appendHomingTargets(out: { id: string; x: number; y: number; priority: number }[]): void {
     for (const e of this.enemies) {
       if (!e.alive || !e.activated) continue;
-      const isHeavy = e.kind === 'TURRET' || e.kind === 'WALL_CANNON';
-      out.push({ id: e.id, x: e.x, y: isHeavy ? e.y : e.y - 14, priority: isHeavy ? 3 : 1 });
+      const isHeavy = e.kind === 'TURRET' || e.kind === 'WALL_CANNON' || e.kind === 'HEAVY';
+      out.push({ id: e.id, x: e.x, y: isHeavy && e.kind !== 'HEAVY' ? e.y : e.y - 14, priority: isHeavy ? 3 : 1 });
     }
   }
 
@@ -311,6 +328,7 @@ export class EnemySystem {
     particles: ParticleSystem,
     audio: AudioHooks,
     onScore: (points: number) => void,
+    onKill?: () => void,
   ): void {
     for (const e of this.enemies) {
       if (!e.alive || !e.activated) continue;
@@ -319,7 +337,7 @@ export class EnemySystem {
         e.hp -= damage;
         e.flashTicks = 2;
         if (e.hp <= 0) {
-          this.killEnemy(e, camera, particles, audio, onScore);
+          this.killEnemy(e, camera, particles, audio, onScore, onKill);
         }
       }
     }
@@ -329,7 +347,8 @@ export class EnemySystem {
     if (e.kind === 'TURRET' || e.kind === 'WALL_CANNON') {
       return { x: e.x - 10, y: e.y - 10, w: 20, h: 20 };
     }
-    return { x: e.x - 7, y: e.y - 26, w: 14, h: 26 };
+    const h = e.crouching ? 16 : 26;
+    return { x: e.x - 7, y: e.y - h, w: 14, h };
   }
 
   update(
@@ -346,16 +365,21 @@ export class EnemySystem {
     audio: AudioHooks,
     onPlayerHit: () => void,
     onScore: (points: number) => void,
+    difficulty: DifficultyMode = 'NORMAL',
+    director?: CombatDirector,
+    onKill?: () => void,
   ): void {
-    const speedScale = 1 + (loopNumber - 1) * 0.25;
+    const speedScale = 1 + (loopNumber - 1) * 0.2 + (difficulty === 'VETERAN' ? 0.22 : 0);
+    const minTelegraph = director?.getMinTelegraphTicks(difficulty) ?? 15;
 
-    // Gentle arcade reinforcement runners while scrolling outside boss arena
-    if (!camera.isBossLocked && camera.x > 40 && camera.x < 3100) {
+    if (!camera.isBossLocked && camera.x > 40 && camera.x < (level.bossLockTriggerX ?? level.width) - 180) {
       this.periodicRunnerCooldown -= 1;
       if (this.periodicRunnerCooldown <= 0) {
-        this.periodicRunnerCooldown = Math.max(95, 195 - (loopNumber - 1) * 28);
-        const activeRunners = this.enemies.filter((e) => e.alive && e.activated && e.kind === 'RUNNER').length;
-        if (activeRunners < 3) {
+        this.periodicRunnerCooldown = Math.max(85, 175 - (loopNumber - 1) * 28);
+        const activeCount = this.enemies.filter(
+          (e) => e.alive && e.activated && (e.kind === 'RUNNER' || e.kind === 'RIFLEMAN'),
+        ).length;
+        if (activeCount < 4) {
           this.spawnEdgeRunner(camera, level);
         }
       }
@@ -377,16 +401,26 @@ export class EnemySystem {
       if (e.flashTicks > 0) e.flashTicks -= 1;
       e.animTicks += 1;
 
-      // Movement / AI per enemy archetype
+      // Update universal 8-way Contra aim vector
+      const aimV = snapTo8WayVector(playerCenterX - e.x, playerCenterY - (e.y - 16));
+      e.aimDirX = aimV.x;
+      e.aimDirY = aimV.y;
+
+      const insideScreen = e.x < camera.rightEdge - 10 && e.x > camera.leftEdge + 10;
+      const canShoot = !director || director.canFire(projectiles.countActiveEnemyBullets(), difficulty);
+
       if (e.kind === 'RUNNER') {
-        this.updateRunner(e, fixedDt, speedScale, level, particles, audio);
+        this.updateRunner(e, fixedDt, speedScale, level, particles, audio, insideScreen, canShoot, minTelegraph, projectiles);
+      } else if (e.kind === 'RIFLEMAN') {
+        this.updateRifleman(e, speedScale, insideScreen, canShoot, minTelegraph, playerCenterX, projectiles);
+      } else if (e.kind === 'HEAVY') {
+        this.updateHeavy(e, fixedDt, speedScale, level, insideScreen, canShoot, minTelegraph, playerCenterX, projectiles);
       } else if (e.kind === 'SNIPER') {
-        this.updateSniper(e, speedScale, camera, playerCenterX, playerCenterY, projectiles);
+        this.updateSniper(e, speedScale, insideScreen, canShoot, minTelegraph, playerCenterX, projectiles);
       } else {
-        this.updateTurret(e, speedScale, camera, playerCenterX, playerCenterY, projectiles);
+        this.updateTurret(e, speedScale, insideScreen, canShoot, playerCenterX, playerCenterY, projectiles);
       }
 
-      // Despawn cleanly once scrolled far behind left edge
       if (e.x < camera.leftEdge - 48 || e.y > 265) {
         e.alive = false;
         continue;
@@ -394,12 +428,30 @@ export class EnemySystem {
 
       const eRect = this.getEnemyHurtbox(e);
 
-      // Check player bullets hitting this enemy
+      // Player bullets vs enemy (with Riot Shield deflection on HEAVY troopers!)
       for (const bullet of projectiles.playerBullets) {
         if (!bullet.active) continue;
         if (bullet.piercing && bullet.lastHitId === e.id) continue;
         const bRect = projectiles.getBulletRect(bullet.x, bullet.y, bullet.radius);
         if (!rectsOverlap(bRect, eRect)) continue;
+
+        const isHeavyBreaker =
+          bullet.piercing ||
+          bullet.splashRadius > 0 ||
+          bullet.kind === 'RAY_GUN' ||
+          bullet.kind === 'RAILGUN' ||
+          bullet.kind === 'SNIPER_VAPOR';
+
+        const hittingFront =
+          e.kind === 'HEAVY' && ((e.facing === -1 && bullet.dirX > 0) || (e.facing === 1 && bullet.dirX < 0));
+
+        if (hittingFront && !isHeavyBreaker) {
+          // Riot shield deflects small-arms frontal fire!
+          bullet.active = false;
+          audio.onHitArmor();
+          particles.spawnArmorSpark(bullet.x, bullet.y);
+          continue;
+        }
 
         e.hp -= bullet.damage;
         e.flashTicks = 2;
@@ -407,7 +459,7 @@ export class EnemySystem {
         else bullet.active = false;
 
         if (e.hp <= 0) {
-          this.killEnemy(e, camera, particles, audio, onScore);
+          this.killEnemy(e, camera, particles, audio, onScore, onKill);
           break;
         } else {
           audio.onHitArmor();
@@ -417,12 +469,9 @@ export class EnemySystem {
 
       if (!e.alive) continue;
 
-      // Contact collision fairness: never instant-hit inside grace window or screen edge buffer
-      const insideSafeEdge = e.x < camera.rightEdge - 10 && e.x > camera.leftEdge + 6;
-      if (e.spawnGraceTicks === 0 && insideSafeEdge && rectsOverlap(eRect, playerHurtbox)) {
+      if (e.spawnGraceTicks === 0 && insideScreen && rectsOverlap(eRect, playerHurtbox)) {
         if (barrierActive) {
-          // Barrier vaporizes regular enemies on contact!
-          this.killEnemy(e, camera, particles, audio, onScore);
+          this.killEnemy(e, camera, particles, audio, onScore, onKill);
         } else {
           onPlayerHit();
         }
@@ -434,7 +483,6 @@ export class EnemySystem {
 
   private spawnEdgeRunner(camera: Camera, level: LevelData): void {
     const spawnX = camera.rightEdge + 12;
-    // Find nearest floor surface at spawnX
     let floorY: number | null = null;
     for (const ledge of level.oneWayLedges) {
       if (spawnX >= ledge.x && spawnX <= ledge.x + ledge.w) {
@@ -451,24 +499,29 @@ export class EnemySystem {
     if (floorY === null) return;
 
     this.runnerSeq += 1;
+    const isRifleman = this.runnerSeq % 4 === 0;
     this.enemies.push({
       id: `dyn-run-${this.runnerSeq}`,
-      kind: 'RUNNER',
+      kind: isRifleman ? 'RIFLEMAN' : 'RUNNER',
       x: spawnX,
       y: floorY,
       vx: -62,
       vy: 0,
       facing: -1,
-      hp: 1,
+      hp: isRifleman ? 2 : 1,
       alive: true,
       activated: true,
       spawnGraceTicks: 20,
       flashTicks: 0,
       angleStep: 6,
-      fireCooldown: 999,
+      aimDirX: -1,
+      aimDirY: 0,
+      crouching: false,
+      fireCooldown: 48,
       burstRemaining: 0,
       burstSpacing: 0,
       telegraphTicks: 0,
+      grenadeCooldown: 190,
       animTicks: 0,
       grounded: true,
     });
@@ -481,16 +534,21 @@ export class EnemySystem {
     level: LevelData,
     particles: ParticleSystem,
     audio: AudioHooks,
+    insideScreen: boolean,
+    canShoot: boolean,
+    minTelegraph: number,
+    projectiles: ProjectileSystem,
   ): void {
-    e.vx = -62 * speedScale;
-    e.facing = -1;
+    // Periodic crouch-burst stance while running-and-gunning like classic Contra!
+    e.crouching = e.grounded && e.telegraphTicks > 0 && e.animTicks % 2 === 0;
+    e.vx = e.crouching ? 0 : -62 * speedScale;
+    e.facing = e.aimDirX >= 0 ? 1 : -1;
     e.x += e.vx * fixedDt;
 
     const prevY = e.y;
     e.vy = Math.min(e.vy + 640 * fixedDt, 280);
     const nextY = e.y + e.vy * fixedDt;
 
-    // Check landing on solids or one-way ledges (lets runners drop naturally down cliffs!)
     let landed = false;
     let bestY = Number.POSITIVE_INFINITY;
     for (const solid of level.solids) {
@@ -515,17 +573,29 @@ export class EnemySystem {
       e.vy = 0;
       e.grounded = true;
     } else {
-      // Small arcade hop when sprinting off a ledge over a narrow gap
       if (e.grounded) {
         e.grounded = false;
-        if (e.animTicks % 3 === 0) {
-          e.vy = -135;
-        }
+        if (e.animTicks % 2 === 0) e.vy = -142;
       }
       e.y = nextY;
     }
 
-    // Water splash if runner falls into water trench
+    // Contra-style dynamic 8-way shooting while running, crouching, or mid-air!
+    if (insideScreen) {
+      if (e.telegraphTicks > 0) {
+        e.telegraphTicks -= 1;
+        if (e.telegraphTicks === 0 && canShoot) {
+          const spd = 114 * speedScale;
+          const oy = e.crouching ? e.y - 10 : e.y - 16;
+          projectiles.spawnEnemyBullet('SNIPER', e.x + e.aimDirX * 10, oy + e.aimDirY * 10, e.aimDirX * spd, e.aimDirY * spd, 0, 3);
+          e.fireCooldown = Math.max(58, Math.round(125 / speedScale));
+        }
+      } else {
+        e.fireCooldown -= 1;
+        if (e.fireCooldown <= 0) e.telegraphTicks = minTelegraph;
+      }
+    }
+
     for (const water of level.waterZones) {
       if (e.x >= water.x && e.x <= water.x + water.w && e.y >= water.y + 4) {
         particles.spawnWaterSplash(e.x, water.y, 6);
@@ -536,26 +606,37 @@ export class EnemySystem {
     }
   }
 
-  private updateSniper(
+  private updateRifleman(
     e: EnemyEntity,
     speedScale: number,
-    camera: Camera,
+    insideScreen: boolean,
+    canShoot: boolean,
+    minTelegraph: number,
     playerX: number,
-    playerY: number,
     projectiles: ProjectileSystem,
   ): void {
     e.facing = playerX < e.x ? -1 : 1;
-    if (e.x > camera.rightEdge - 8 || e.x < camera.leftEdge + 8) return;
+    e.crouching = e.fireCooldown > 35 && e.fireCooldown < 72;
+    if (!insideScreen) return;
+
+    // Periodic telegraphed enemy grenade toss if player is nearby
+    e.grenadeCooldown -= 1;
+    if (e.grenadeCooldown <= 0 && Math.abs(playerX - e.x) < 190 && canShoot) {
+      e.grenadeCooldown = 260;
+      const dir = playerX < e.x ? -1 : 1;
+      projectiles.spawnEnemyBullet('ENEMY_GRENADE', e.x + dir * 6, e.y - 18, dir * 110, -155, 360, 4);
+    }
 
     if (e.burstRemaining > 0) {
       e.burstSpacing -= 1;
       if (e.burstSpacing <= 0) {
-        this.fireAimedShot(e.x + e.facing * 8, e.y - 16, playerX, playerY, 128 * speedScale, 'SNIPER', projectiles);
-        e.burstRemaining -= 1;
-        e.burstSpacing = Math.max(7, Math.round(12 / speedScale));
-        if (e.burstRemaining === 0) {
-          e.fireCooldown = Math.max(55, Math.round(115 / speedScale));
+        if (canShoot) {
+          const spd = 118 * speedScale;
+          projectiles.spawnEnemyBullet('SNIPER', e.x + e.aimDirX * 10, e.y - 15 + e.aimDirY * 10, e.aimDirX * spd, e.aimDirY * spd, 0, 3);
         }
+        e.burstRemaining -= 1;
+        e.burstSpacing = Math.max(8, Math.round(13 / speedScale));
+        if (e.burstRemaining === 0) e.fireCooldown = Math.max(60, Math.round(115 / speedScale));
       }
       return;
     }
@@ -570,22 +651,101 @@ export class EnemySystem {
     }
 
     e.fireCooldown -= 1;
-    if (e.fireCooldown <= 0) {
-      e.telegraphTicks = 18; // Visible bright aim glint telegraph before 3-round burst
+    if (e.fireCooldown <= 0) e.telegraphTicks = minTelegraph;
+  }
+
+  private updateHeavy(
+    e: EnemyEntity,
+    fixedDt: number,
+    speedScale: number,
+    level: LevelData,
+    insideScreen: boolean,
+    canShoot: boolean,
+    minTelegraph: number,
+    playerX: number,
+    projectiles: ProjectileSystem,
+  ): void {
+    e.facing = playerX < e.x ? -1 : 1;
+    // Slow advancing Riot Shield trooper
+    if (Math.abs(playerX - e.x) > 58) {
+      e.x += e.facing * 22 * speedScale * fixedDt;
     }
+    for (const solid of level.solids) {
+      if (e.x >= solid.x && e.x <= solid.x + solid.w && e.y >= solid.y - 8 && e.y <= solid.y + 8) {
+        e.y = solid.y;
+        break;
+      }
+    }
+
+    if (!insideScreen) return;
+    if (e.telegraphTicks > 0) {
+      e.telegraphTicks -= 1;
+      if (e.telegraphTicks === 0 && canShoot) {
+        // Sustained 3-way Contra bullet fan!
+        const base = Math.atan2(e.aimDirY, e.aimDirX);
+        const spd = 112 * speedScale;
+        for (const deg of [-16, 0, 16]) {
+          const rad = base + (deg * Math.PI) / 180;
+          projectiles.spawnEnemyBullet('TURRET', e.x + Math.cos(rad) * 12, e.y - 16 + Math.sin(rad) * 12, Math.cos(rad) * spd, Math.sin(rad) * spd, 0, 3);
+        }
+        e.fireCooldown = Math.max(68, Math.round(125 / speedScale));
+      }
+      return;
+    }
+    e.fireCooldown -= 1;
+    if (e.fireCooldown <= 0) e.telegraphTicks = minTelegraph + 4;
+  }
+
+  private updateSniper(
+    e: EnemyEntity,
+    speedScale: number,
+    insideScreen: boolean,
+    canShoot: boolean,
+    minTelegraph: number,
+    playerX: number,
+    projectiles: ProjectileSystem,
+  ): void {
+    e.facing = playerX < e.x ? -1 : 1;
+    if (!insideScreen) return;
+
+    if (e.burstRemaining > 0) {
+      e.burstSpacing -= 1;
+      if (e.burstSpacing <= 0) {
+        if (canShoot) {
+          const spd = 128 * speedScale;
+          projectiles.spawnEnemyBullet('SNIPER', e.x + e.aimDirX * 11, e.y - 16 + e.aimDirY * 11, e.aimDirX * spd, e.aimDirY * spd, 0, 3);
+        }
+        e.burstRemaining -= 1;
+        e.burstSpacing = Math.max(7, Math.round(12 / speedScale));
+        if (e.burstRemaining === 0) e.fireCooldown = Math.max(55, Math.round(115 / speedScale));
+      }
+      return;
+    }
+
+    if (e.telegraphTicks > 0) {
+      e.telegraphTicks -= 1;
+      if (e.telegraphTicks === 0) {
+        e.burstRemaining = 3;
+        e.burstSpacing = 0;
+      }
+      return;
+    }
+
+    e.fireCooldown -= 1;
+    if (e.fireCooldown <= 0) e.telegraphTicks = minTelegraph;
   }
 
   private updateTurret(
     e: EnemyEntity,
     speedScale: number,
-    camera: Camera,
+    insideScreen: boolean,
+    canShoot: boolean,
     playerX: number,
     playerY: number,
     projectiles: ProjectileSystem,
   ): void {
-    if (e.x > camera.rightEdge - 6 || e.x < camera.leftEdge + 6) return;
+    if (!insideScreen) return;
 
-    // 12 discrete rotation angles (30° steps) tracking player smoothly
     if (e.animTicks % 14 === 0) {
       const targetAngle = Math.atan2(playerY - e.y, playerX - e.x);
       const norm = ((targetAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
@@ -597,7 +757,7 @@ export class EnemySystem {
     }
 
     e.fireCooldown -= 1;
-    if (e.fireCooldown <= 0) {
+    if (e.fireCooldown <= 0 && canShoot) {
       const rad = (e.angleStep / 12) * Math.PI * 2;
       const spd = 112 * speedScale;
       projectiles.spawnEnemyBullet(
@@ -613,39 +773,26 @@ export class EnemySystem {
     }
   }
 
-  private fireAimedShot(
-    ox: number,
-    oy: number,
-    tx: number,
-    ty: number,
-    speed: number,
-    kind: 'SNIPER' | 'TURRET',
-    projectiles: ProjectileSystem,
-  ): void {
-    const dx = tx - ox;
-    const dy = ty - oy;
-    const dist = Math.hypot(dx, dy) || 1;
-    projectiles.spawnEnemyBullet(kind, ox, oy, (dx / dist) * speed, (dy / dist) * speed, 0, 3);
-  }
-
   private killEnemy(
     e: EnemyEntity,
     camera: Camera,
     particles: ParticleSystem,
     audio: AudioHooks,
     onScore: (points: number) => void,
+    onKill?: () => void,
   ): void {
     e.alive = false;
-    const isHeavy = e.kind === 'TURRET' || e.kind === 'WALL_CANNON';
-    const points = isHeavy ? 500 : e.kind === 'SNIPER' ? 200 : 100;
+    const isHeavy = e.kind === 'TURRET' || e.kind === 'WALL_CANNON' || e.kind === 'HEAVY';
+    const points = isHeavy ? 500 : e.kind === 'SNIPER' || e.kind === 'RIFLEMAN' ? 200 : 100;
     const cx = e.x;
-    const cy = isHeavy ? e.y : e.y - 14;
+    const cy = e.kind === 'TURRET' || e.kind === 'WALL_CANNON' ? e.y : e.y - 14;
 
     audio.onExplode(isHeavy ? 'medium' : 'small');
     camera.shake(isHeavy ? 2.6 : 1.2, isHeavy ? 0.16 : 0.08);
     particles.spawnExplosion(cx, cy, isHeavy ? 'medium' : 'small');
     particles.spawnScorePopup(cx, cy - 8, points);
     onScore(points);
+    onKill?.();
   }
 
   render(ctx: CanvasRenderingContext2D, camera: Camera, tickCount: number): void {
@@ -663,8 +810,6 @@ export class EnemySystem {
         } else {
           drawBakedSprite(ctx, base, sx - 12, sy - 12, false);
         }
-
-        // Rotating steel cannon barrel across 12 discrete angles
         const rad = (e.angleStep / 12) * Math.PI * 2;
         for (let i = 3; i <= 12; i += 2) {
           const bx = Math.round(sx + Math.cos(rad) * i);
@@ -677,36 +822,63 @@ export class EnemySystem {
         continue;
       }
 
-      if (e.kind === 'SNIPER') {
+      if (e.kind === 'HEAVY') {
         const flipX = e.facing === -1;
         if (e.flashTicks > 0) {
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(sx - 8, sy - 28, 16, 28);
+          ctx.fillRect(sx - 10, sy - 28, 20, 28);
         } else {
           drawBakedSprite(ctx, this.sniperSprite, sx - 12, sy - 29, flipX);
-          // Aimed rifle bar pointing toward facing
-          ctx.fillStyle = PALETTE.gunDark;
-          ctx.fillRect(e.facing === 1 ? sx + 2 : sx - 13, sy - 18, 11, 3);
-          ctx.fillStyle = PALETTE.gunLight;
-          ctx.fillRect(e.facing === 1 ? sx + 3 : sx - 12, sy - 17, 9, 1);
+          // Armored Riot Shield in front of heavy trooper!
+          const shX = e.facing === 1 ? sx + 6 : sx - 12;
+          ctx.fillStyle = '#08060a';
+          ctx.fillRect(shX, sy - 26, 7, 22);
+          ctx.fillStyle = '#404c5c';
+          ctx.fillRect(shX + 1, sy - 25, 5, 20);
+          ctx.fillStyle = '#68d8ff';
+          ctx.fillRect(shX + 1, sy - 22, 5, 4); // visor slit
         }
-
-        // High-contrast aim telegraph glint before 3-round burst
-        if (e.telegraphTicks > 0 && Math.floor(tickCount / 2) % 2 === 0) {
-          const gx = sx + e.facing * 14;
-          const gy = sy - 17;
-          ctx.fillStyle = PALETTE.logoYellow;
-          ctx.fillRect(gx - 3, gy - 3, 6, 6);
+      } else if (e.kind === 'SNIPER' || e.kind === 'RIFLEMAN') {
+        const flipX = e.facing === -1;
+        const crouchOff = e.crouching ? 6 : 0;
+        if (e.flashTicks > 0) {
           ctx.fillStyle = '#ffffff';
-          ctx.fillRect(gx - 1, gy - 1, 2, 2);
+          ctx.fillRect(sx - 8, sy - 28 + crouchOff, 16, 28 - crouchOff);
+        } else {
+          drawBakedSprite(ctx, this.sniperSprite, sx - 12, sy - 29 + crouchOff, flipX);
         }
-        continue;
+      } else {
+        const frameIdx = Math.floor(e.animTicks / 5) % 4;
+        const sprite = this.runnerFrames[frameIdx]!;
+        const crouchOff = e.crouching ? 6 : 0;
+        drawBakedSprite(ctx, sprite, sx - sprite.width / 2, sy - sprite.height + crouchOff, e.facing === -1);
       }
 
-      // Red Foot Soldier (RUNNER)
-      const frameIdx = Math.floor(e.animTicks / 5) % 4;
-      const sprite = this.runnerFrames[frameIdx]!;
-      drawBakedSprite(ctx, sprite, sx - sprite.width / 2, sy - sprite.height, e.facing === -1);
+      // Universal articulated 8-way Contra rifle silhouette on every soldier!
+      const gy = e.crouching ? sy - 10 : sy - 16;
+      const rx = sx + Math.round(e.aimDirX * 12);
+      const ry = gy + Math.round(e.aimDirY * 12);
+      ctx.strokeStyle = '#08060a';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(sx, gy);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+      ctx.strokeStyle = PALETTE.gunLight;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(sx, gy);
+      ctx.lineTo(rx, ry);
+      ctx.stroke();
+      ctx.lineWidth = 1;
+
+      // High-contrast aim telegraph glint before bursts
+      if (e.telegraphTicks > 0 && Math.floor(tickCount / 2) % 2 === 0) {
+        ctx.fillStyle = PALETTE.logoYellow;
+        ctx.fillRect(rx - 3, ry - 3, 6, 6);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(rx - 1, ry - 1, 2, 2);
+      }
     }
   }
 }

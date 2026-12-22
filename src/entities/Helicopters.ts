@@ -78,12 +78,12 @@ export class HelicopterSystem {
   appendHomingTargets(out: HomingTarget[]): void {
     for (const c of this.choppers) {
       if (c.active && !c.crashing) {
-        out.push({ id: c.id, x: c.x, y: c.y, priority: c.kind === 'ATTACK' ? 5 : 3 });
+        out.push({ id: c.id, x: c.x, y: c.y, priority: c.kind === 'ATTACK' ? 6 : 4, aerial: true });
       }
     }
     for (let i = 0; i < this.paratroopers.length; i++) {
       const p = this.paratroopers[i]!;
-      if (p.active) out.push({ id: `para-${i}`, x: p.x, y: p.y - 10, priority: 1 });
+      if (p.active) out.push({ id: `para-${i}`, x: p.x, y: p.y - 10, priority: 2, aerial: true });
     }
   }
 
@@ -272,6 +272,13 @@ export class HelicopterSystem {
       if (p.chuteAlive) {
         p.y += p.vy * fixedDt;
         p.x += Math.sin(p.swayPhase) * 20 * fixedDt;
+        // Contra-style aimed burst while descending under parachute!
+        if (tickCount % 75 === Math.floor(p.swayPhase * 10) % 75 && p.y > 40 && p.y < 168) {
+          const dx = playerX - p.x;
+          const dy = playerY - (p.y - 10);
+          const d = Math.hypot(dx, dy) || 1;
+          projectiles.spawnEnemyBullet('SNIPER', p.x, p.y - 10, (dx / d) * 108, (dy / d) * 108, 0, 3);
+        }
       } else {
         p.vy = Math.min(p.vy + 340 * fixedDt, 230);
         p.y += p.vy * fixedDt;

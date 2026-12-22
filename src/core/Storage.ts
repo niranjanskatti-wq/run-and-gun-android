@@ -1,5 +1,7 @@
-export type DifficultyMode = 'NORMAL' | 'HARD';
+export type DifficultyMode = 'NORMAL' | 'HARD' | 'VETERAN';
 export type TouchVisibilityMode = 'AUTO' | 'ON' | 'OFF';
+export type VfxQualityMode = 'HIGH' | 'PERFORMANCE';
+export type StageId = 1 | 2;
 
 export interface HighScoreEntry {
   score: number;
@@ -11,6 +13,10 @@ export interface PersistedSettings {
   muted: boolean;
   difficulty: DifficultyMode;
   touchMode: TouchVisibilityMode;
+  vfxQuality: VfxQualityMode;
+  wingmanEnabled: boolean;
+  jetpackEnabled: boolean;
+  selectedStage: StageId;
   highScores: HighScoreEntry[];
 }
 
@@ -29,6 +35,10 @@ function cloneDefaults(): PersistedSettings {
     muted: false,
     difficulty: 'NORMAL',
     touchMode: 'AUTO',
+    vfxQuality: 'HIGH',
+    wingmanEnabled: false,
+    jetpackEnabled: true,
+    selectedStage: 1,
     highScores: DEFAULT_HIGH_SCORES.map((entry) => ({ ...entry })),
   };
 }
@@ -39,9 +49,15 @@ export function loadSettings(): PersistedSettings {
     if (!raw) return cloneDefaults();
     const parsed = JSON.parse(raw) as Partial<PersistedSettings>;
 
-    const difficulty: DifficultyMode = parsed.difficulty === 'HARD' ? 'HARD' : 'NORMAL';
+    const difficulty: DifficultyMode =
+      parsed.difficulty === 'VETERAN' ? 'VETERAN' : parsed.difficulty === 'HARD' ? 'HARD' : 'NORMAL';
     const touchMode: TouchVisibilityMode =
       parsed.touchMode === 'ON' || parsed.touchMode === 'OFF' ? parsed.touchMode : 'AUTO';
+    const vfxQuality: VfxQualityMode =
+      parsed.vfxQuality === 'PERFORMANCE' ? 'PERFORMANCE' : 'HIGH';
+    const wingmanEnabled = Boolean(parsed.wingmanEnabled);
+    const jetpackEnabled = parsed.jetpackEnabled !== false;
+    const selectedStage: StageId = parsed.selectedStage === 2 ? 2 : 1;
     const muted = Boolean(parsed.muted);
     const highScores =
       Array.isArray(parsed.highScores) && parsed.highScores.length > 0
@@ -56,13 +72,18 @@ export function loadSettings(): PersistedSettings {
             .map((item): HighScoreEntry => ({
               score: Math.max(0, Math.round(item.score)),
               loop: Math.max(1, Math.round(item.loop)),
-              difficulty: item.difficulty === 'HARD' ? 'HARD' : 'NORMAL',
+              difficulty:
+                item.difficulty === 'VETERAN'
+                  ? 'VETERAN'
+                  : item.difficulty === 'HARD'
+                    ? 'HARD'
+                    : 'NORMAL',
             }))
             .sort((a, b) => b.score - a.score)
             .slice(0, 5)
         : DEFAULT_HIGH_SCORES.map((entry) => ({ ...entry }));
 
-    return { muted, difficulty, touchMode, highScores };
+    return { muted, difficulty, touchMode, vfxQuality, wingmanEnabled, jetpackEnabled, selectedStage, highScores };
   } catch {
     return cloneDefaults();
   }

@@ -121,6 +121,12 @@ export class Player {
     }
   }
 
+  applyJetpackOverride(overrideVx: number | null, overrideVy: number | null): void {
+    if (overrideVx !== null) this.vx = overrideVx;
+    if (overrideVy !== null) this.vy = overrideVy;
+    if (overrideVy !== null && this.vy < 20) this.grounded = false;
+  }
+
   /**
    * Called by enemy bullet or contact collisions. Respects invincibility frames.
    */

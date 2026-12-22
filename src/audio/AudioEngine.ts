@@ -1,3 +1,4 @@
+import type { WeaponAudioProfile } from '../data/WeaponCatalog';
 import type { AudioHooks, ExplosionSize, WeaponAudioType, WeaponPickupCode } from './AudioHooks';
 
 type MusicTrack = 'NONE' | 'STAGE1' | 'BOSS';
@@ -408,10 +409,119 @@ export class AudioEngine implements AudioHooks {
     }
   }
 
+  onShootProfile(p: WeaponAudioProfile): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, p.wave, p.fStart, t, p.dur, p.vol, p.fEnd);
+    this.playNoiseBurst(this.sfxGain, t, p.noiseDur, p.noiseFreq, p.noiseVol, p.noiseType);
+    if (p.subFreq) {
+      this.playTone(this.sfxGain, 'triangle', p.subFreq, t, p.dur * 0.9, p.vol * 0.72, 34);
+    }
+    if (p.sciFi) {
+      this.playTone(this.sfxGain, 'sine', p.fStart * 0.7, t + 0.015, p.dur * 0.85, p.vol * 0.55, p.fEnd * 1.4);
+    }
+  }
+
   onWeaponSwap(): void {
     if (!this.ctx || !this.sfxGain || this.muted) return;
     const t = this.ctx.currentTime;
     this.playTone(this.sfxGain, 'square', 740, t, 0.035, 0.11, 1080);
+  }
+
+  onC4Plant(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'square', 1120, t, 0.04, 0.12, 920);
+    this.playTone(this.sfxGain, 'square', 1560, t + 0.05, 0.04, 0.1);
+  }
+
+  onC4Detonate(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'triangle', 120, t, 0.45, 0.36, 26);
+    this.playNoiseBurst(this.sfxGain, t, 0.55, 320, 0.38, 'lowpass');
+    this.playNoiseBurst(this.sfxGain, t + 0.04, 0.32, 960, 0.24, 'bandpass');
+  }
+
+  onKillstreakReady(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'square', 880, t, 0.07, 0.14);
+    this.playTone(this.sfxGain, 'square', 1175, t + 0.08, 0.07, 0.14);
+    this.playTone(this.sfxGain, 'square', 1568, t + 0.16, 0.14, 0.16);
+  }
+
+  onKillstreakLaunch(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    // Radio static chime + diving missile screech
+    this.playNoiseBurst(this.sfxGain, t, 0.16, 2400, 0.18, 'bandpass');
+    this.playTone(this.sfxGain, 'sawtooth', 1420, t + 0.08, 0.48, 0.16, 180);
+  }
+
+  onMinigunSpin(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'sawtooth', 110, t, 0.06, 0.08, 220);
+  }
+
+  onThunder(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playNoiseBurst(this.sfxGain, t, 0.9, 190, 0.22, 'lowpass');
+    this.playTone(this.sfxGain, 'triangle', 68, t, 0.65, 0.14, 28);
+  }
+
+  onTankFire(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'triangle', 155, t, 0.28, 0.34, 34);
+    this.playNoiseBurst(this.sfxGain, t, 0.34, 420, 0.32, 'lowpass');
+  }
+
+  onJetpackThrust(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playNoiseBurst(this.sfxGain, t, 0.075, 420, 0.09, 'bandpass');
+  }
+
+  onRailgunCharge(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'sine', 420, t, 0.08, 0.09, 1680);
+  }
+
+  onDroneBuzz(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'sawtooth', 260, t, 0.09, 0.06, 310);
+  }
+
+  onSiloOpen(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playNoiseBurst(this.sfxGain, t, 0.35, 360, 0.18, 'lowpass');
+    this.playTone(this.sfxGain, 'sawtooth', 720, t, 0.14, 0.14, 540);
+  }
+
+  onNapalmCrackle(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playNoiseBurst(this.sfxGain, t, 0.2, 680, 0.14, 'bandpass');
+  }
+
+  onBunkerBusterThud(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'triangle', 120, t, 0.16, 0.26, 38);
+    this.playNoiseBurst(this.sfxGain, t, 0.14, 280, 0.22, 'lowpass');
+  }
+
+  onBomberRumble(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playNoiseBurst(this.sfxGain, t, 1.0, 220, 0.28, 'lowpass');
+    this.playTone(this.sfxGain, 'sawtooth', 74, t, 0.9, 0.16, 46);
   }
 
   onHitArmor(): void {

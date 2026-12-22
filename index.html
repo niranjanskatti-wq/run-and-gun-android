@@ -14,7 +14,7 @@
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' fill='%23000'/%3E%3Crect x='3' y='2' width='10' height='12' fill='%23e85d4a'/%3E%3Crect x='5' y='4' width='6' height='3' fill='%23ffe36e'/%3E%3C/svg%3E"
     />
     <link rel="manifest" href="./manifest.webmanifest" />
-    <title>Run &amp; Gun — Stage 1 Jungle (Android)</title>
+    <title>Run &amp; Gun — Stage 1 &amp; 2 (Android HD-2D)</title>
     <style>
       *,
       *::before,
@@ -436,6 +436,239 @@
         font-size: 14px;
         letter-spacing: 0.06em;
       }
+
+      /* === Direct Stage Select Strip (Title Screen) === */
+      .stage-select-strip {
+        position: fixed;
+        bottom: max(12px, env(safe-area-inset-bottom));
+        left: 50%;
+        transform: translateX(-50%);
+        display: none;
+        gap: 8px;
+        z-index: 20;
+      }
+      .stage-select-strip.visible { display: flex; }
+      .stage-sel-btn {
+        font-family: inherit;
+        font-size: 10px;
+        font-weight: 700;
+        letter-spacing: 0.06em;
+        padding: 6px 12px;
+        border-radius: 3px;
+        cursor: pointer;
+        border: 2px solid #8a96aa;
+        background: linear-gradient(180deg, #1b2230 0%, #0d111a 100%);
+        color: #d8e2f0;
+        box-shadow: 0 3px 8px rgba(0,0,0,0.75);
+        touch-action: none;
+      }
+      .stage-sel-btn.active,
+      .stage-sel-btn:active {
+        border-color: #ffe058;
+        background: linear-gradient(180deg, #c81c20 0%, #78080c 100%);
+        color: #ffffff;
+      }
+
+      /* === Top-Left Brushed Gunmetal HUD Bar (Pause + Armory + Killstreak) === */
+      .hud-top-left-bar {
+        position: fixed;
+        left: max(10px, env(safe-area-inset-left));
+        top: max(8px, env(safe-area-inset-top));
+        display: none;
+        align-items: center;
+        gap: 6px;
+        z-index: 20;
+      }
+      .hud-top-left-bar.visible { display: flex; }
+      .hud-gunmetal-pill {
+        font-family: inherit;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        padding: 6px 8px;
+        border-radius: 4px;
+        cursor: pointer;
+        color: #eef4ff;
+        border: 1.5px solid #9aa8be;
+        background: linear-gradient(180deg, #343d4c 0%, #161b24 100%);
+        box-shadow: 0 2px 6px rgba(0,0,0,0.75);
+        touch-action: none;
+      }
+      .hud-gunmetal-pill:active { transform: scale(0.94); border-color: #ffe058; }
+
+      .hud-killstreak-pill {
+        font-family: inherit;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        padding: 6px 8px;
+        border-radius: 4px;
+        cursor: pointer;
+        color: #98a8be;
+        border: 1.5px solid #485468;
+        background: rgba(12, 16, 24, 0.85);
+        touch-action: none;
+      }
+      .hud-killstreak-pill.ready {
+        color: #0b0e14;
+        border-color: #fff060;
+        background: linear-gradient(180deg, #ffe058 0%, #ff8818 100%);
+        animation: ksPulse 0.6s infinite alternate;
+      }
+      .hud-killstreak-pill.bomber {
+        color: #ffffff;
+        border-color: #ff4848;
+        background: linear-gradient(180deg, #ff3828 0%, #8e0808 100%);
+        animation: ksPulse 0.35s infinite alternate;
+      }
+      @keyframes ksPulse {
+        from { transform: scale(1); filter: brightness(1); }
+        to { transform: scale(1.06); filter: brightness(1.25); }
+      }
+
+      /* Tiny 1-tap bomb-type switcher pill directly above amber Grenade/Bomb button */
+      .bomb-cycle-pill {
+        position: absolute;
+        right: 100px;
+        bottom: 144px;
+        min-width: 48px;
+        height: 20px;
+        font-family: inherit;
+        font-size: 9px;
+        font-weight: 700;
+        letter-spacing: 0.05em;
+        border-radius: 10px;
+        border: 1.5px solid #ffe058;
+        background: rgba(12, 16, 24, 0.9);
+        color: #ffe058;
+        cursor: pointer;
+        pointer-events: auto;
+        touch-action: none;
+        box-shadow: 0 2px 6px rgba(0,0,0,0.7);
+      }
+      .bomb-cycle-pill:active { transform: scale(0.92); background: #b85808; color: #fff; }
+
+      /* === Tactical Military Armory Drawer (34 Weapons / 8 Class Tabs) === */
+      .armory-backdrop { z-index: 45; padding: 8px; }
+      .armory-drawer {
+        width: min(680px, 96vw);
+        max-height: 92dvh;
+        display: flex;
+        flex-direction: column;
+        background: linear-gradient(180deg, #111622 0%, #090c14 100%);
+        border: 2px solid #b8c6dc;
+        box-shadow: 0 14px 40px rgba(0,0,0,0.92), inset 0 0 0 1px #364054;
+        padding: 8px 10px;
+        color: #eef4ff;
+      }
+      .armory-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        font-size: 11px;
+        font-weight: 700;
+        color: #ffe058;
+        letter-spacing: 0.06em;
+        margin-bottom: 6px;
+      }
+      .armory-deploy-btn {
+        font-family: inherit;
+        font-size: 10px;
+        font-weight: 700;
+        padding: 5px 10px;
+        background: #b81c20;
+        border: 2px solid #ffe058;
+        color: #fff;
+        cursor: pointer;
+      }
+      .armory-tabs {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        margin-bottom: 6px;
+      }
+      .armory-tab {
+        font-family: inherit;
+        font-size: 9px;
+        font-weight: 700;
+        padding: 4px 8px;
+        background: #1a2130;
+        border: 1.5px solid #485468;
+        color: #b4c0d4;
+        cursor: pointer;
+      }
+      .armory-tab.active {
+        background: #d89018;
+        border-color: #fff060;
+        color: #0b0e14;
+      }
+      .armory-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+        gap: 6px;
+        overflow-y: auto;
+        flex: 1;
+        padding-right: 2px;
+      }
+      .armory-card {
+        background: #141a26;
+        border: 1.5px solid #303a4e;
+        padding: 6px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+      .armory-card.equipped { border-color: #ffe058; background: #1d2232; }
+      .armory-card-top { display: flex; align-items: center; gap: 6px; }
+      .armory-gun-img {
+        width: 44px;
+        height: 20px;
+        image-rendering: pixelated;
+        background: #080a10;
+        border: 1px solid #283042;
+      }
+      .armory-name { font-size: 9px; font-weight: 700; color: #f4f8ff; line-height: 1.15; }
+      .armory-tag { font-size: 8px; font-weight: 700; }
+      .armory-stats { font-size: 7px; color: #9eaabf; display: flex; flex-direction: column; gap: 2px; }
+      .armory-bar { display: inline-flex; gap: 1px; margin-left: 3px; vertical-align: middle; }
+      .armory-bar i { width: 5px; height: 4px; display: inline-block; }
+      .armory-equip-row { display: flex; gap: 4px; margin-top: 2px; }
+      .armory-eq-btn {
+        flex: 1;
+        font-family: inherit;
+        font-size: 8px;
+        font-weight: 700;
+        padding: 3px 4px;
+        background: #222b3d;
+        border: 1px solid #5c6880;
+        color: #dce4f4;
+        cursor: pointer;
+      }
+      .armory-eq-btn.on { background: #208838; border-color: #78ff98; color: #fff; }
+      .armory-eq-btn.on2 { background: #1860a8; border-color: #78d8ff; color: #fff; }
+      .armory-footer {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        align-items: center;
+        gap: 6px;
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px solid #2e384e;
+      }
+      .armory-ord-row, .armory-toggles { display: flex; align-items: center; gap: 4px; font-size: 9px; color: #ffe058; }
+      .armory-chip {
+        font-family: inherit;
+        font-size: 8px;
+        font-weight: 700;
+        padding: 3px 6px;
+        background: #1a2130;
+        border: 1px solid #485468;
+        color: #c8d4e8;
+        cursor: pointer;
+      }
+      .armory-chip.active { background: #d87818; border-color: #ffe058; color: #090c14; }
+      .armory-chip.active-cyan { background: #106078; border-color: #58f0ff; color: #ffffff; }
 
       @media (orientation: portrait) and (pointer: coarse) {
         .portrait-guard {

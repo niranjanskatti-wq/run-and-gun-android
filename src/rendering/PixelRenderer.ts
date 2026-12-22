@@ -9,33 +9,40 @@ import {
 } from '../core/Config';
 import type { GameState } from '../core/GameStateMachine';
 import type { InputSnapshot } from '../core/InputManager';
+import type { StageId, VfxQualityMode } from '../core/Storage';
+import { getWeaponSpec, type WeaponId } from '../data/WeaponCatalog';
 import type { AircraftSystem } from '../entities/Aircraft';
+import type { BattleTank } from '../entities/BattleTank';
 import type { BossClearBonus, BossFortress } from '../entities/BossFortress';
 import type { BridgeSystem } from '../entities/Bridge';
 import type { BunkerSystem } from '../entities/Bunkers';
 import type { EnemySystem } from '../entities/Enemies';
 import { AIM_VECTORS, type PlayerDebugSnapshot } from '../entities/EntityTypes';
-import type { GrenadeSystem } from '../entities/Grenades';
+import type { HeavyBunkerSystem } from '../entities/HeavyBunkers';
 import type { HelicopterSystem } from '../entities/Helicopters';
-import {
-  getBarrierColor,
-  type EquippedWeapon,
-  type WeaponEntitiesSystem,
-} from '../entities/Weapons';
+import type { IronTitanBoss } from '../entities/IronTitanBoss';
+import type { JetpackSystem } from '../entities/JetpackSystem';
+import { ORDNANCE_LABELS, type OrdnanceSystem } from '../entities/OrdnanceSystem';
+import type { AlliedWingman } from '../entities/SoldierAI';
+import { getBarrierColor, type WeaponEntitiesSystem } from '../entities/Weapons';
 import type { LevelData, SolidRect } from '../levels/LevelTypes';
+import type { KillstreakSystem } from '../systems/KillstreakSystem';
 import type { ParticleSystem } from '../systems/ParticleSystem';
 import type { ProjectileSystem } from '../systems/ProjectileSystem';
 import { TitleScreenRenderer } from '../ui/TitleScreenRenderer';
+import { ArticulatedPlayerRenderer } from './ArticulatedPlayerRenderer';
 import type { LightingVFX } from './LightingVFX';
 import { PALETTE } from './Palette';
 import { ParallaxBackground } from './ParallaxBackground';
-import { PlayerSpriteSheet } from './PlayerSpriteSheet';
 import { drawBakedSprite } from './SpriteBaker';
 import { createTileset, type TilesetAssets } from './Tileset';
+import type { WeatherAndReflections } from './WeatherAndReflections';
 
 export type BossClearChoice = 'NEXT_LOOP' | 'PLAY_AGAIN';
 
 export interface RenderFrameData {
+  stageId: StageId;
+  vfxQuality: VfxQualityMode;
   level: LevelData;
   camera: Camera;
   player: PlayerDebugSnapshot;
@@ -53,28 +60,39 @@ export interface RenderFrameData {
   highScore: number;
   isNewHighScore: boolean;
   loopNumber: number;
-  equippedWeapon: EquippedWeapon;
-  inactiveWeapon: EquippedWeapon | null;
-  grenadeCount: number;
+  equippedId: WeaponId;
+  inactiveId: WeaponId | null;
+  recoilKick: number;
+  chargeProgress: number;
+  leverSpinTicks: number;
+  hasShield: boolean;
+  designatorBeam: { active: boolean; x: number; y: number; progress: number };
+  portraitMood: 'NORMAL' | 'GRIT' | 'GRIN';
   rapidStacks: number;
   barrierTicks: number;
   victoryPose: boolean;
   projectiles: ProjectileSystem;
   particles: ParticleSystem;
   lighting: LightingVFX;
+  weather: WeatherAndReflections;
   weaponEntities: WeaponEntitiesSystem;
-  grenades: GrenadeSystem;
+  ordnance: OrdnanceSystem;
   bunkers: BunkerSystem;
+  heavyBunkers: HeavyBunkerSystem;
+  jetpack: JetpackSystem;
+  wingman: AlliedWingman;
+  killstreak: KillstreakSystem;
   helicopters: HelicopterSystem;
   aircraft: AircraftSystem;
   enemies: EnemySystem;
   bridges: BridgeSystem;
   boss: BossFortress;
+  tank: BattleTank;
+  ironTitan: IronTitanBoss;
   bossClearBonus: BossClearBonus | null;
   bossClearChoice: BossClearChoice;
 }
 
-// Hand-placed cascading waterfalls carving down Stage 1 cliff faces into the river
 const STAGE_WATERFALLS: readonly { x: number; topY: number; bottomY: number }[] = [
   { x: 156, topY: 120, bottomY: 206 },
   { x: 356, topY: 120, bottomY: 206 },
@@ -82,7 +100,6 @@ const STAGE_WATERFALLS: readonly { x: number; topY: number; bottomY: number }[] 
   { x: 2748, topY: 120, bottomY: 206 },
 ];
 
-// Decorative dangling jungle vines tucked under cliffs and ledges
 const STAGE_VINES: readonly { x: number; y: number; variant: number }[] = [
   { x: 118, y: 126, variant: 0 },
   { x: 248, y: 126, variant: 1 },
@@ -98,8 +115,13 @@ const STAGE_VINES: readonly { x: number; y: number; variant: number }[] = [
 ];
 
 /**
- * Next-gen 16-bit / Neo-Geo virtual pixel renderer with dynamic ultrawide viewport (426..560 x 240).
- * Eliminates black side bars on modern Android widescreen displays while keeping razor-sharp pixels.
+ * Next-Tier HD-2D Virtual Pixel Renderer (Phases 7, 8 & 9):
+ * - Dynamic ultrawide viewport (426..560 x 240)
+ * - Two-part articulated weapon-swapping Commando rig (34 weapons!)
+ * - Stage 1 Tropical Storm (rain + lightning) & Stage 2 Warzone Airbase (searchlights + alarms)
+ * - Real-time reflective water & wet tarmac shimmer pass
+ * - 1.25x Foreground Parallax Depth Layer
+ * - Shockwave rings, debris chunks, B-2 bomber shadow, & reactive Tactical Portrait HUD!
  */
 export class PixelRenderer {
   private readonly displayCanvas: HTMLCanvasElement;
@@ -110,7 +132,7 @@ export class PixelRenderer {
 
   private readonly tileset: TilesetAssets;
   private readonly parallax: ParallaxBackground;
-  private readonly playerSprites: PlayerSpriteSheet;
+  private readonly playerRenderer: ArticulatedPlayerRenderer;
   private readonly titleScreen: TitleScreenRenderer;
 
   private virtWidth = VIRTUAL_WIDTH;
@@ -137,7 +159,7 @@ export class PixelRenderer {
 
     this.tileset = createTileset();
     this.parallax = new ParallaxBackground();
-    this.playerSprites = new PlayerSpriteSheet();
+    this.playerRenderer = new ArticulatedPlayerRenderer();
     this.titleScreen = new TitleScreenRenderer();
 
     this.handleResize();
@@ -204,60 +226,64 @@ export class PixelRenderer {
   }
 
   private drawGameplayScene(ctx: CanvasRenderingContext2D, data: RenderFrameData): void {
-    const { level, camera, player, tickCount, debugMode } = data;
+    const { level, camera, player, tickCount, debugMode, stageId, vfxQuality } = data;
     const vw = camera.width;
 
-    // 1. Atmospheric midnight gradient sky + crescent moon + warzone glow + searchlights + mountains + 2-layer palms
-    this.parallax.drawGameplay(ctx, camera.renderX, vw, tickCount);
+    // 1. Background sky/parallax per stage
+    if (stageId === 2) {
+      data.weather.renderStage2Backdrop(ctx, vw, tickCount, camera.renderX);
+    } else {
+      this.parallax.drawGameplay(ctx, camera.renderX, vw, tickCount);
+    }
 
-    // 2. Multi-variant organic fractured cliff rock walls & steel boss fortress facade
+    // 2. Backdrop cliff rock / blast hangars
     this.drawDecorBlocks(ctx, level, camera);
 
-    // 3. Cascading animated waterfalls spilling down rock face
-    this.drawWaterfalls(ctx, camera, tickCount);
+    // 3. Stage 1 waterfalls & dangling vines
+    if (stageId === 1) {
+      this.drawWaterfalls(ctx, camera, tickCount);
+      this.drawVines(ctx, camera);
+    }
 
-    // 4. Persistent explosion scorch marks stamped onto rock/fortress surfaces
+    // 4. Persistent explosion scorch marks
     data.lighting.renderScorchDecals(ctx, camera);
 
-    // 5. Dangling jungle vines under cliff edges
-    this.drawVines(ctx, camera);
-
-    // 6. Solid organic cliffs & fortress structures
+    // 5. Solids & cast ledge shadows & one-way platforms
     this.drawSolids(ctx, level, camera);
-
-    // 7. Cast drop-shadows beneath floating ledges directly onto cliff rock wall
     this.drawLedgeShadows(ctx, level, camera);
-
-    // 8. One-way floating lush grass ledges & fortress balconies
     this.drawOneWayLedges(ctx, level, camera);
 
-    // 9. Exploding suspended jungle bridges
+    // 6. Bridges, Bunkers, Heavy Multi-Deck Bunkers, Missile Silos, MLRS Trucks
     data.bridges.render(ctx, camera, tickCount);
-
-    // 9.5 Destructible pillbox bunkers, collapsible watchtowers, volatile red fuel barrels
     data.bunkers.render(ctx, camera, tickCount);
+    data.heavyBunkers.render(ctx, camera, tickCount);
 
-    // 10. Armored Wall Weapon Pods, Flying Capsules, Bouncing Winged Falcon Badges
+    // 7. Weapon Pods, Capsules, Falcon Badges
     data.weaponEntities.render(ctx, camera, tickCount);
 
-    // 11. Stage 1 Fortress Boss
-    data.boss.render(ctx, camera, tickCount);
+    // 8. Stage Bosses & Mid-Boss M1A2 Tank
+    if (stageId === 1) {
+      data.boss.render(ctx, camera, tickCount);
+    } else {
+      data.tank.render(ctx, camera);
+      data.ironTitan.render(ctx, camera, tickCount);
+    }
 
-    // 12. Enemy roster
+    // 9. Enemies, Enemy Jetpack Squads & Supply Pods, Helicopters, Wingman
     data.enemies.render(ctx, camera, tickCount);
-
-    // 12.5 Attack & Transport Helicopters + Paratroopers
+    data.jetpack.render(ctx, camera, tickCount);
     data.helicopters.render(ctx, camera, tickCount);
+    data.wingman.render(ctx, camera);
 
-    // 13. Spinning brass shell casings ejecting onto ground
+    // 10. Spinning brass shell casings
     data.lighting.renderShellCasings(ctx, camera);
 
-    // 14. Heroic 16-bit commando sprite (outline + rim light + flowing red headband)
+    // 11. Two-part Articulated Commando visibly carrying exact equipped weapon + Jetpack!
     const barrierColor = getBarrierColor(data.barrierTicks, tickCount);
     const playerScreenX = camera.worldToScreenX(player.visualBounds.x + player.visualBounds.w / 2);
     const playerScreenBottomY = camera.worldToScreenY(player.visualBounds.y + player.visualBounds.h);
     if (player.state !== 'RESPAWNING' || player.visible || player.invincibleTicks > 0) {
-      this.playerSprites.draw(
+      this.playerRenderer.draw(
         ctx,
         player,
         playerScreenX,
@@ -265,43 +291,65 @@ export class PixelRenderer {
         tickCount,
         barrierColor,
         data.victoryPose,
+        data.equippedId,
+        data.recoilKick,
+        data.chargeProgress,
+        data.leverSpinTicks,
+        data.hasShield,
+        data.jetpack.enabled,
+        data.jetpack.isThrusting,
+        data.jetpack.fuelRatio,
+        data.designatorBeam,
+        camera.renderX,
       );
     }
 
-    // 14.5 Active flying/bouncing hand grenades
-    data.grenades.render(ctx, camera);
+    // 12. Ordnance (M67, CBU Cluster, Mk-77 Napalm walls, GBU Bunker-Buster, C4)
+    data.ordnance.render(ctx, camera, tickCount);
 
-    // 15. Multi-band living shimmering water surface drawn over submerged feet
+    // 13. Living water surface & real-time water / wet tarmac reflections
     this.drawWaterZones(ctx, level, camera, tickCount);
+    if (stageId === 1) this.drawWaterfallMist(ctx, camera, tickCount);
+    data.weather.renderReflections(ctx, camera, stageId, vfxQuality, tickCount);
 
-    // 16. Waterfall churning base mist clouds
-    this.drawWaterfallMist(ctx, camera, tickCount);
-
-    // 16.5 Supersonic Fighter Jets, Supply Cargo Planes, Parachute Crates, Airstrike Warning
+    // 14. Aircraft, Projectiles, Particles, Shockwaves & Tumbling Debris
     data.aircraft.render(ctx, camera, tickCount);
-
-    // 17. Pooled projectiles & multi-stage heavy explosions w/ shockwave rings
     data.projectiles.render(ctx, camera, tickCount);
     data.particles.render(ctx, camera);
+    data.weather.renderEffects(ctx, camera);
 
-    // 18. Lightweight additive glow bloom layer + fireflies + drifting ash embers
-    data.lighting.renderAdditiveGlow(
-      ctx,
-      camera,
-      data.projectiles,
-      data.weaponEntities,
-      data.boss,
-      tickCount,
-    );
+    // 15. Killstreak (B-2 Bomber shadow & diving precision missiles)
+    data.killstreak.render(ctx, camera, tickCount);
+
+    // 16. Additive glow bloom pass (skipped in PERFORMANCE mode for older phones!)
+    if (vfxQuality === 'HIGH') {
+      data.lighting.renderAdditiveGlow(
+        ctx,
+        camera,
+        data.projectiles,
+        data.weaponEntities,
+        data.boss,
+        tickCount,
+      );
+    }
+
+    // 17. Storm rain / lightning & 1.25x Foreground Parallax Depth Layer
+    data.weather.renderWeatherAndForeground(ctx, camera, stageId, vfxQuality, tickCount);
+
+    // Subtle crimson edge-pulse warning when down to 1 life!
+    if (player.lives === 1 && data.gameState === 'PLAYING' && Math.floor(tickCount / 14) % 2 === 0) {
+      ctx.strokeStyle = 'rgba(255, 24, 24, 0.55)';
+      ctx.lineWidth = 4;
+      ctx.strokeRect(2, 2, vw - 4, VIRTUAL_HEIGHT - 4);
+      ctx.lineWidth = 1;
+    }
 
     if (debugMode) {
       this.drawDebugOverlays(ctx, data);
     }
 
-    // 19. Exact HUD (purple-ribbon medals + tucked SC/HI/WPN)
+    // 18. Brushed gunmetal Tactical HUD + Reactive Commando Portrait
     this.drawHud(ctx, data);
-
-    // 20. Polished metallic Stage banner & end screens
     this.drawStateOverlay(ctx, data);
 
     if (data.titleFlashAlpha > 0) {
@@ -493,7 +541,6 @@ export class PixelRenderer {
         );
       }
 
-      // Organic frothy shoreline surf wrapping left & right cliff edges
       const pulse = Math.floor(tickCount / 6) % 2;
       ctx.fillStyle = '#d4f6ff';
       ctx.fillRect(sx, sy - 1, 5 + pulse, 2);
@@ -504,54 +551,75 @@ export class PixelRenderer {
     }
   }
 
+  private drawPortrait(ctx: CanvasRenderingContext2D, x: number, y: number, mood: 'NORMAL' | 'GRIT' | 'GRIN', tickCount: number): void {
+    // Sleek brushed gunmetal portrait frame
+    ctx.fillStyle = '#080b12';
+    ctx.fillRect(x, y, 22, 22);
+    ctx.strokeStyle = mood === 'GRIT' ? '#ff3838' : mood === 'GRIN' ? '#ffe058' : '#7c8ba4';
+    ctx.strokeRect(x + 0.5, y + 0.5, 21, 21);
+    // Bust
+    ctx.fillStyle = '#f8be8e';
+    ctx.fillRect(x + 6, y + 5, 10, 11);
+    ctx.fillStyle = '#241004';
+    ctx.fillRect(x + 5, y + 3, 12, 4);
+    // Crimson headband
+    ctx.fillStyle = '#ff2a1c';
+    ctx.fillRect(x + 5, y + 6, 12, 2);
+    // Reactive eyes & mouth
+    ctx.fillStyle = mood === 'GRIN' && tickCount % 6 < 3 ? '#58f0ff' : '#08060a';
+    ctx.fillRect(x + 8, y + 9, 2, 2);
+    ctx.fillRect(x + 12, y + 9, 2, 2);
+    ctx.fillStyle = mood === 'GRIT' ? '#8c1010' : mood === 'GRIN' ? '#ffffff' : '#6c3418';
+    ctx.fillRect(x + 8, y + 13, mood === 'NORMAL' ? 5 : 6, mood === 'GRIN' ? 2 : 1);
+    // Shoulders
+    ctx.fillStyle = '#2c3c28';
+    ctx.fillRect(x + 3, y + 16, 16, 5);
+  }
+
   private drawHud(ctx: CanvasRenderingContext2D, data: RenderFrameData): void {
     const vw = data.camera.width;
     const slotCount = Math.max(5, data.player.lives);
+
+    // Compact brushed gunmetal backdrop behind top-right medals + stats
+    ctx.fillStyle = 'rgba(10, 14, 22, 0.72)';
+    ctx.fillRect(vw - 116, 2, 114, 48);
+    ctx.strokeStyle = 'rgba(140, 158, 188, 0.55)';
+    ctx.strokeRect(vw - 115.5, 2.5, 113, 47);
+
+    // Animated reactive Commando Tactical Portrait
+    this.drawPortrait(ctx, vw - 113, 5, data.portraitMood, data.tickCount);
+
     for (let i = 0; i < slotCount; i++) {
       const mx = vw - 16 - (slotCount - 1 - i) * 13;
       const alive = i < data.player.lives;
       if (!alive) {
         const prevAlpha = ctx.globalAlpha;
         ctx.globalAlpha = 0.22;
-        drawBakedSprite(ctx, this.tileset.lifeMedal, mx, 6, false);
+        drawBakedSprite(ctx, this.tileset.lifeMedal, mx, 5, false);
         ctx.globalAlpha = prevAlpha;
       } else {
-        drawBakedSprite(ctx, this.tileset.lifeMedal, mx, 6, false);
+        drawBakedSprite(ctx, this.tileset.lifeMedal, mx, 5, false);
       }
     }
 
     ctx.textAlign = 'right';
     ctx.textBaseline = 'top';
     ctx.font = 'bold 6px monospace';
-    const scoreStr = `SC ${String(data.score).padStart(6, '0')}  HI ${String(data.highScore).padStart(6, '0')}`;
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillText(scoreStr, vw - 5, 22);
+    const scoreStr = `${String(data.score).padStart(6, '0')} HI:${String(data.highScore).padStart(6, '0')}`;
     ctx.fillStyle = PALETTE.logoYellow;
     ctx.fillText(scoreStr, vw - 6, 21);
 
-    const wLabel = data.equippedWeapon === 'DEFAULT' ? 'RIFLE' : data.equippedWeapon;
-    const rapidText = data.rapidStacks > 0 ? ` R+${data.rapidStacks}` : '';
-    const loopText = data.loopNumber > 1 ? ` L${data.loopNumber}` : '';
-    const secLabel = data.inactiveWeapon ? ` [${data.inactiveWeapon === 'DEFAULT' ? 'RFL' : data.inactiveWeapon}]` : '';
-    const wStr = `${wLabel}${rapidText}${secLabel}${loopText}`;
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillText(wStr, vw - 5, 30);
+    const spec = getWeaponSpec(data.equippedId);
+    const secLabel = data.inactiveId ? ` [${getWeaponSpec(data.inactiveId).shortLabel}]` : '';
+    const wStr = `${spec.shortLabel}${secLabel}`;
     ctx.fillStyle = PALETTE.starCyan;
-    ctx.fillText(wStr, vw - 6, 29);
+    ctx.fillText(wStr, vw - 6, 30);
 
-    // Compact pixel grenade icon + count tucked immediately beneath weapon line
-    const gx = vw - 29;
-    const gy = 39;
-    ctx.fillStyle = '#08060a';
-    ctx.fillRect(gx, gy, 7, 8);
-    ctx.fillStyle = data.grenadeCount > 0 ? '#508a38' : '#404448';
-    ctx.fillRect(gx + 1, gy + 2, 5, 5);
-    ctx.fillStyle = '#ffe058';
-    ctx.fillRect(gx + 2, gy, 3, 2);
-    ctx.fillStyle = 'rgba(0,0,0,0.75)';
-    ctx.fillText(`x${data.grenadeCount}`, vw - 5, gy + 1);
-    ctx.fillStyle = data.grenadeCount > 0 ? '#ffaa38' : '#80848c';
-    ctx.fillText(`x${data.grenadeCount}`, vw - 6, gy);
+    // Ordnance label + count + Jetpack mini-fuel indicator
+    const oLabel = ORDNANCE_LABELS[data.ordnance.selected];
+    const det = data.ordnance.hasPlantedC4 ? ' DET!' : `x${data.ordnance.count}`;
+    ctx.fillStyle = data.ordnance.hasPlantedC4 ? '#ff3838' : '#ffaa38';
+    ctx.fillText(`${oLabel}${det}  JP:${Math.round(data.jetpack.fuelRatio * 100)}%`, vw - 6, 39);
     ctx.textAlign = 'left';
 
     if (!data.debugMode) return;
@@ -564,13 +632,13 @@ export class PixelRenderer {
     ctx.font = '6px monospace';
     ctx.fillStyle = DEBUG_COLORS.hudAccent;
     ctx.fillText(
-      `ST:${data.gameState} FPS:${data.fps} ${vw}x${VIRTUAL_HEIGHT} CAM:${Math.round(data.camera.x)}`,
+      `ST:${data.stageId} FPS:${data.fps} ${vw}x${VIRTUAL_HEIGHT} CAM:${Math.round(data.camera.x)}`,
       8,
       38,
     );
     ctx.fillStyle = DEBUG_COLORS.hudText;
     ctx.fillText(
-      `P:${data.player.state} AIM:${data.player.aimDir} BOSS:${data.boss.phase} HP:${data.boss.coreHp}`,
+      `P:${data.player.state} AIM:${data.player.aimDir} W:${data.equippedId}`,
       8,
       47,
     );
@@ -585,13 +653,6 @@ export class PixelRenderer {
       if (sx + abyss.w < 0 || sx > camera.width) continue;
       ctx.fillStyle = 'rgba(255, 60, 72, 0.25)';
       ctx.fillRect(sx, sy, abyss.w, abyss.h);
-      ctx.strokeStyle = DEBUG_COLORS.abyssBorder;
-      ctx.strokeRect(sx + 0.5, sy + 0.5, abyss.w - 1, abyss.h - 1);
-    }
-
-    if (camera.isBossLocked) {
-      ctx.strokeStyle = DEBUG_COLORS.bossLockLine;
-      ctx.strokeRect(0.5, 0.5, camera.width - 1, VIRTUAL_HEIGHT - 1);
     }
 
     const vx = camera.worldToScreenX(player.visualBounds.x);
@@ -619,7 +680,6 @@ export class PixelRenderer {
     if (state === 'PLAYING' || state === 'TITLE' || state === 'PAUSED') return;
 
     if (state === 'STAGE_INTRO') {
-      // Polished sleek arcade ribbon with metallic shine sweep & smooth slide-in/out
       const total = STATE_TIMING.stageIntroFrames;
       const t = data.stateElapsedTicks / total;
       let offsetY = 0;
@@ -628,34 +688,14 @@ export class PixelRenderer {
 
       const bannerY = 58 + offsetY;
       const bannerH = 38;
-      const ribbonW = Math.min(vw - 44, 240);
+      const ribbonW = Math.min(vw - 44, 250);
       const rx = Math.round((vw - ribbonW) / 2);
 
-      // Subtle translucent dark ribbon so hero standing on ridge below remains fully visible!
-      ctx.fillStyle = 'rgba(6, 10, 22, 0.82)';
+      ctx.fillStyle = 'rgba(6, 10, 22, 0.84)';
       ctx.fillRect(rx, bannerY, ribbonW, bannerH);
       ctx.fillStyle = '#ffe058';
       ctx.fillRect(rx, bannerY, ribbonW, 2);
       ctx.fillRect(rx, bannerY + bannerH - 2, ribbonW, 2);
-      ctx.fillStyle = '#b86810';
-      ctx.fillRect(rx, bannerY + 2, ribbonW, 1);
-      ctx.fillRect(rx, bannerY + bannerH - 3, ribbonW, 1);
-
-      // Animated diagonal metallic sheen sweeping across ribbon
-      const sweepX = rx - 24 + Math.round(t * (ribbonW + 48));
-      ctx.save();
-      ctx.beginPath();
-      ctx.rect(rx, bannerY + 2, ribbonW, bannerH - 4);
-      ctx.clip();
-      ctx.fillStyle = 'rgba(255, 255, 255, 0.14)';
-      ctx.beginPath();
-      ctx.moveTo(sweepX, bannerY);
-      ctx.lineTo(sweepX + 18, bannerY);
-      ctx.lineTo(sweepX + 4, bannerY + bannerH);
-      ctx.lineTo(sweepX - 14, bannerY + bannerH);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
 
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
@@ -669,7 +709,7 @@ export class PixelRenderer {
 
       ctx.font = 'bold 7px monospace';
       ctx.fillStyle = '#70e8ff';
-      ctx.fillText('STAGE START', vw / 2, bannerY + 27);
+      ctx.fillText(data.stageId === 2 ? 'OPERATION IRON HORIZON' : 'STAGE START', vw / 2, bannerY + 27);
       ctx.textAlign = 'left';
       return;
     }
@@ -677,7 +717,7 @@ export class PixelRenderer {
     if (state === 'BOSS_CLEAR') {
       const boxW = Math.min(vw - 80, 318);
       const bx = Math.round((vw - boxW) / 2);
-      ctx.fillStyle = 'rgba(0, 0, 0, 0.82)';
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.84)';
       ctx.fillRect(bx, 28, boxW, 184);
       ctx.strokeStyle = PALETTE.logoYellow;
       ctx.lineWidth = 2;
@@ -688,13 +728,7 @@ export class PixelRenderer {
       ctx.textBaseline = 'top';
       ctx.fillStyle = PALETTE.grassBright;
       ctx.font = 'bold 13px monospace';
-      ctx.fillText(`STAGE 1 CLEAR! (LOOP ${data.loopNumber})`, vw / 2, 39);
-
-      if (data.isNewHighScore) {
-        ctx.fillStyle = PALETTE.starCyan;
-        ctx.font = 'bold 7px monospace';
-        ctx.fillText('★ NEW HI-SCORE! ★', vw / 2, 56);
-      }
+      ctx.fillText(`STAGE ${data.stageId} CLEAR!`, vw / 2, 39);
 
       if (data.bossClearBonus) {
         const b = data.bossClearBonus;
@@ -716,11 +750,11 @@ export class PixelRenderer {
       }
 
       const drawBtn = (y: number, label: string, selected: boolean): void => {
-        const btnX = Math.round(vw / 2 - 85);
+        const btnX = Math.round(vw / 2 - 90);
         ctx.fillStyle = selected ? PALETTE.logoRed : '#181c28';
-        ctx.fillRect(btnX, y, 170, 18);
+        ctx.fillRect(btnX, y, 180, 18);
         ctx.strokeStyle = selected ? PALETTE.logoYellow : PALETTE.podMid;
-        ctx.strokeRect(btnX + 0.5, y + 0.5, 169, 17);
+        ctx.strokeRect(btnX + 0.5, y + 0.5, 179, 17);
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = selected ? '#ffffff' : PALETTE.podLight;
@@ -728,7 +762,7 @@ export class PixelRenderer {
         ctx.fillText(selected ? `> ${label} <` : label, vw / 2, y + 9);
       };
 
-      drawBtn(158, 'NEXT LOOP (HARD)', data.bossClearChoice === 'NEXT_LOOP');
+      drawBtn(158, data.stageId === 1 ? 'PLAY STAGE 2: AIRBASE' : 'NEXT LOOP (HARD)', data.bossClearChoice === 'NEXT_LOOP');
       drawBtn(180, 'PLAY AGAIN', data.bossClearChoice === 'PLAY_AGAIN');
       ctx.textAlign = 'left';
       return;
@@ -741,7 +775,7 @@ export class PixelRenderer {
       ctx.textBaseline = 'middle';
       ctx.fillStyle = PALETTE.bandBright;
       ctx.font = 'bold 16px monospace';
-      ctx.fillText(`GAME OVER (LOOP ${data.loopNumber})`, vw / 2, 86);
+      ctx.fillText(`GAME OVER — STAGE ${data.stageId}`, vw / 2, 86);
       ctx.fillStyle = PALETTE.logoYellow;
       ctx.font = '9px monospace';
       ctx.fillText(`FINAL SCORE: ${data.score}`, vw / 2, 110);
@@ -798,44 +832,38 @@ export class PixelRenderer {
     width: number,
   ): void {
     const tw = tile.width;
-    const th = tile.height;
     for (let dx = 0; dx < width; dx += tw) {
       const drawW = Math.min(tw, width - dx);
-      ctx.drawImage(tile, 0, 0, drawW, th, destX + dx, destY, drawW, th);
+      ctx.drawImage(tile, 0, 0, drawW, tile.height, destX + dx, destY, drawW, tile.height);
     }
   }
 
   private readonly handleResize = (): void => {
     const parent = this.displayCanvas.parentElement;
-    const cssWidth = parent ? parent.clientWidth : window.innerWidth;
-    const cssHeight = parent ? parent.clientHeight : window.innerHeight;
-    const dpr = Math.max(1, Math.min(window.devicePixelRatio || 1, 3));
+    const cssW = Math.max(1, parent?.clientWidth ?? window.innerWidth);
+    const cssH = Math.max(1, parent?.clientHeight ?? window.innerHeight);
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    const pixelW = Math.max(1, Math.round(cssWidth * dpr));
-    const pixelH = Math.max(1, Math.round(cssHeight * dpr));
+    this.displayCanvas.width = Math.round(cssW * dpr);
+    this.displayCanvas.height = Math.round(cssH * dpr);
 
-    if (this.displayCanvas.width !== pixelW || this.displayCanvas.height !== pixelH) {
-      this.displayCanvas.width = pixelW;
-      this.displayCanvas.height = pixelH;
-    }
+    const aspect = cssW / cssH;
+    const targetVirtW = Math.round(VIRTUAL_HEIGHT * aspect);
+    this.virtWidth = Math.max(MIN_VIRTUAL_WIDTH, Math.min(MAX_VIRTUAL_WIDTH, targetVirtW));
 
-    // Dynamic horizontal virtual width fills widescreen & 20:9 Android displays edge-to-edge!
-    const aspect = cssWidth / Math.max(1, cssHeight);
-    const nextVirtW = Math.max(
-      MIN_VIRTUAL_WIDTH,
-      Math.min(MAX_VIRTUAL_WIDTH, Math.round(aspect * VIRTUAL_HEIGHT)),
-    );
-    if (nextVirtW !== this.virtWidth) {
-      this.virtWidth = nextVirtW;
-      this.offscreenCanvas.width = nextVirtW;
-      this.offscreenCanvas.height = VIRTUAL_HEIGHT;
+    if (this.offscreenCanvas.width !== this.virtWidth) {
+      this.offscreenCanvas.width = this.virtWidth;
       this.ctx.imageSmoothingEnabled = false;
     }
 
-    const scale = Math.min(pixelW / this.virtWidth, pixelH / VIRTUAL_HEIGHT);
-    this.destW = Math.floor(this.virtWidth * scale);
-    this.destH = Math.floor(VIRTUAL_HEIGHT * scale);
-    this.destX = Math.floor((pixelW - this.destW) / 2);
-    this.destY = Math.floor((pixelH - this.destH) / 2);
+    const scale = Math.min(
+      this.displayCanvas.width / this.virtWidth,
+      this.displayCanvas.height / VIRTUAL_HEIGHT,
+    );
+    this.destW = Math.round(this.virtWidth * scale);
+    this.destH = Math.round(VIRTUAL_HEIGHT * scale);
+    this.destX = Math.round((this.displayCanvas.width - this.destW) / 2);
+    this.destY = Math.round((this.displayCanvas.height - this.destH) / 2);
+    this.displayCtx.imageSmoothingEnabled = false;
   };
 }
