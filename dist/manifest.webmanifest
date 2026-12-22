@@ -1,0 +1,11 @@
+{
+  "name": "Run & Gun Engine",
+  "short_name": "RunAndGun",
+  "description": "Android 2D retro run-and-gun engine (Phase 1 foundation)",
+  "start_url": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#000000",
+  "theme_color": "#000000",
+  "categories": ["games", "action"]
+}
