@@ -1,7 +1,7 @@
 import { aimDirectionFromAxes, type AimDirection, type Facing } from '../entities/EntityTypes';
 import { INPUT_CONFIG } from './Config';
 
-export type TouchButton = 'fire' | 'jump' | 'pause' | 'confirm';
+export type TouchButton = 'fire' | 'jump' | 'grenade' | 'swap' | 'pause' | 'confirm';
 export type InputDevice = 'keyboard' | 'touch' | 'gamepad';
 
 export interface InputSnapshot {
@@ -12,6 +12,8 @@ export interface InputSnapshot {
   readonly firePressed: boolean;
   readonly jumpHeld: boolean;
   readonly jumpPressed: boolean;
+  readonly grenadePressed: boolean;
+  readonly swapWeaponPressed: boolean;
   readonly pausePressed: boolean;
   readonly confirmPressed: boolean;
   readonly activeDevice: InputDevice;
@@ -25,6 +27,8 @@ const KEY_CODES = {
   down: ['ArrowDown', 'KeyS'],
   fire: ['KeyJ', 'KeyZ'],
   jump: ['KeyK', 'KeyX', 'Space'],
+  grenade: ['KeyG', 'ShiftLeft', 'ShiftRight'],
+  swap: ['KeyQ', 'Tab'],
   pause: ['Escape', 'KeyP'],
   confirm: ['Enter', 'Space'],
 } as const;
@@ -35,40 +39,43 @@ const PREVENT_DEFAULT_CODES = new Set<string>([
   'ArrowUp',
   'ArrowDown',
   'Space',
+  'Tab',
 ]);
 
 /**
- * Unified input abstraction for Keyboard, Phase 4 Multi-Touch controls, and Standard Gamepad API.
+ * Unified input abstraction for Keyboard, Multi-Touch controls, and Standard Gamepad API.
  * Edge events (`*Pressed`) are latched between 60Hz ticks so rapid taps are never dropped.
  */
 export class InputManager {
   private readonly target: Window;
   private readonly heldCodes = new Set<string>();
 
-  // Multi-touch state populated by Phase 4 virtual joystick & buttons
   private touchAxisX = 0;
   private touchAxisY = 0;
   private touchAimOverride: AimDirection | null = null;
   private readonly touchButtons: Record<TouchButton, boolean> = {
     fire: false,
     jump: false,
+    grenade: false,
+    swap: false,
     pause: false,
     confirm: false,
   };
 
-  // Previous tick states for edge detection
   private prevFireHeld = false;
   private prevJumpHeld = false;
+  private prevGrenadeHeld = false;
+  private prevSwapHeld = false;
   private prevPauseHeld = false;
   private prevConfirmHeld = false;
 
-  // Latched edges guaranteed to survive until next fixed tick consumes them
   private latchedFirePressed = false;
   private latchedJumpPressed = false;
+  private latchedGrenadePressed = false;
+  private latchedSwapPressed = false;
   private latchedPausePressed = false;
   private latchedConfirmPressed = false;
 
-  // Last non-neutral facing so neutral aim stays consistent
   private lastFacing: Facing = 1;
   private activeDevice: InputDevice = 'keyboard';
   private gamepadConnected = false;
@@ -90,9 +97,6 @@ export class InputManager {
     this.target.removeEventListener('gamepaddisconnected', this.onGamepadDisconnected);
   }
 
-  /**
-   * Phase 4 hook: feed normalized analog or digital joystick axes in range [-1, 1].
-   */
   setTouchAxis(x: number, y: number): void {
     this.touchAxisX = Math.max(-1, Math.min(1, x));
     this.touchAxisY = Math.max(-1, Math.min(1, y));
@@ -101,9 +105,6 @@ export class InputManager {
     }
   }
 
-  /**
-   * Phase 4 hook: optionally force an explicit 8-way aim direction from touch controls.
-   */
   setTouchAimOverride(dir: AimDirection | null): void {
     this.touchAimOverride = dir;
     if (dir !== null) {
@@ -111,9 +112,6 @@ export class InputManager {
     }
   }
 
-  /**
-   * Phase 4 hook: set virtual button pressed state directly.
-   */
   setTouchButton(button: TouchButton, pressed: boolean): void {
     const wasPressed = this.touchButtons[button];
     this.touchButtons[button] = pressed;
@@ -121,49 +119,47 @@ export class InputManager {
       this.activeDevice = 'touch';
       if (button === 'fire') this.latchedFirePressed = true;
       if (button === 'jump') this.latchedJumpPressed = true;
+      if (button === 'grenade') this.latchedGrenadePressed = true;
+      if (button === 'swap') this.latchedSwapPressed = true;
       if (button === 'pause') this.latchedPausePressed = true;
       if (button === 'confirm') this.latchedConfirmPressed = true;
     }
   }
 
-  /**
-   * Phase 4 hook: clear all virtual touch input (e.g. on blur, pause, or touch cancel).
-   */
   clearTouchInput(): void {
     this.touchAxisX = 0;
     this.touchAxisY = 0;
     this.touchAimOverride = null;
     this.touchButtons.fire = false;
     this.touchButtons.jump = false;
+    this.touchButtons.grenade = false;
+    this.touchButtons.swap = false;
     this.touchButtons.pause = false;
     this.touchButtons.confirm = false;
   }
 
-  /**
-   * Clears latched edge triggers without resetting held keys (used on state transitions).
-   */
   consumeEdges(): void {
     this.latchedFirePressed = false;
     this.latchedJumpPressed = false;
+    this.latchedGrenadePressed = false;
+    this.latchedSwapPressed = false;
     this.latchedPausePressed = false;
     this.latchedConfirmPressed = false;
     const held = this.readCombinedButtons();
     this.prevFireHeld = held.fire;
     this.prevJumpHeld = held.jump;
+    this.prevGrenadeHeld = held.grenade;
+    this.prevSwapHeld = held.swap;
     this.prevPauseHeld = held.pause;
     this.prevConfirmHeld = held.confirm;
   }
 
-  /**
-   * Samples Keyboard + Touch + Gamepad and produces an immutable snapshot for one 60Hz tick.
-   */
   sample(currentFacing: Facing): InputSnapshot {
     this.lastFacing = currentFacing;
 
     const gamepad = this.readGamepad();
     this.gamepadConnected = gamepad.connected;
 
-    // Combine axes across keyboard, touch, and gamepad
     const kbX = (this.isAnyKeyHeld(KEY_CODES.right) ? 1 : 0) - (this.isAnyKeyHeld(KEY_CODES.left) ? 1 : 0);
     const kbY = (this.isAnyKeyHeld(KEY_CODES.down) ? 1 : 0) - (this.isAnyKeyHeld(KEY_CODES.up) ? 1 : 0);
 
@@ -198,16 +194,22 @@ export class InputManager {
 
     const firePressed = this.latchedFirePressed || (held.fire && !this.prevFireHeld);
     const jumpPressed = this.latchedJumpPressed || (held.jump && !this.prevJumpHeld);
+    const grenadePressed = this.latchedGrenadePressed || (held.grenade && !this.prevGrenadeHeld);
+    const swapWeaponPressed = this.latchedSwapPressed || (held.swap && !this.prevSwapHeld);
     const pausePressed = this.latchedPausePressed || (held.pause && !this.prevPauseHeld);
     const confirmPressed = this.latchedConfirmPressed || (held.confirm && !this.prevConfirmHeld);
 
     this.prevFireHeld = held.fire;
     this.prevJumpHeld = held.jump;
+    this.prevGrenadeHeld = held.grenade;
+    this.prevSwapHeld = held.swap;
     this.prevPauseHeld = held.pause;
     this.prevConfirmHeld = held.confirm;
 
     this.latchedFirePressed = false;
     this.latchedJumpPressed = false;
+    this.latchedGrenadePressed = false;
+    this.latchedSwapPressed = false;
     this.latchedPausePressed = false;
     this.latchedConfirmPressed = false;
 
@@ -219,6 +221,8 @@ export class InputManager {
       firePressed,
       jumpHeld: held.jump,
       jumpPressed,
+      grenadePressed,
+      swapWeaponPressed,
       pausePressed,
       confirmPressed,
       activeDevice: this.activeDevice,
@@ -228,9 +232,7 @@ export class InputManager {
 
   private isAnyKeyHeld(codes: readonly string[]): boolean {
     for (const code of codes) {
-      if (this.heldCodes.has(code)) {
-        return true;
-      }
+      if (this.heldCodes.has(code)) return true;
     }
     return false;
   }
@@ -238,6 +240,8 @@ export class InputManager {
   private readCombinedButtons(gamepad?: GamepadState): {
     fire: boolean;
     jump: boolean;
+    grenade: boolean;
+    swap: boolean;
     pause: boolean;
     confirm: boolean;
   } {
@@ -245,6 +249,8 @@ export class InputManager {
     return {
       fire: this.isAnyKeyHeld(KEY_CODES.fire) || this.touchButtons.fire || gp.fire,
       jump: this.isAnyKeyHeld(KEY_CODES.jump) || this.touchButtons.jump || gp.jump,
+      grenade: this.isAnyKeyHeld(KEY_CODES.grenade) || this.touchButtons.grenade || gp.grenade,
+      swap: this.isAnyKeyHeld(KEY_CODES.swap) || this.touchButtons.swap || gp.swap,
       pause: this.isAnyKeyHeld(KEY_CODES.pause) || this.touchButtons.pause || gp.pause,
       confirm: this.isAnyKeyHeld(KEY_CODES.confirm) || this.touchButtons.confirm || gp.confirm,
     };
@@ -252,9 +258,7 @@ export class InputManager {
 
   private axisToDigital(rawX: number, rawY: number, axis: 'x' | 'y'): -1 | 0 | 1 {
     const mag = Math.hypot(rawX, rawY);
-    if (mag < INPUT_CONFIG.stickDeadzone) {
-      return 0;
-    }
+    if (mag < INPUT_CONFIG.stickDeadzone) return 0;
     const nx = rawX / Math.max(mag, 1e-6);
     const ny = rawY / Math.max(mag, 1e-6);
     const val = axis === 'x' ? nx : ny;
@@ -275,9 +279,7 @@ export class InputManager {
         break;
       }
     }
-    if (!pad) {
-      return EMPTY_GAMEPAD_STATE;
-    }
+    if (!pad) return EMPTY_GAMEPAD_STATE;
 
     const dpadLeft = pad.buttons[14]?.pressed ?? false;
     const dpadRight = pad.buttons[15]?.pressed ?? false;
@@ -293,13 +295,14 @@ export class InputManager {
     const moveX = (dpadX !== 0 ? dpadX : stickX) as -1 | 0 | 1;
     const moveY = (dpadY !== 0 ? dpadY : stickY) as -1 | 0 | 1;
 
-    // Standard Gamepad layout: 0 = A/Cross (Jump), 1 = B/Circle or 2 = X/Square (Fire), 9 = Start (Pause/Confirm)
     const jump = pad.buttons[0]?.pressed ?? false;
     const fire = (pad.buttons[2]?.pressed ?? false) || (pad.buttons[1]?.pressed ?? false);
+    const grenade = (pad.buttons[3]?.pressed ?? false) || (pad.buttons[5]?.pressed ?? false);
+    const swap = pad.buttons[4]?.pressed ?? false;
     const pause = pad.buttons[9]?.pressed ?? false;
     const confirm = pause || jump;
 
-    if (jump || fire || pause) {
+    if (jump || fire || grenade || swap || pause) {
       this.activeDevice = 'gamepad';
     }
 
@@ -309,6 +312,8 @@ export class InputManager {
       moveY,
       fire,
       jump,
+      grenade,
+      swap,
       pause,
       confirm,
     };
@@ -323,15 +328,19 @@ export class InputManager {
     this.heldCodes.add(event.code);
     this.activeDevice = 'keyboard';
 
-    if (!isFreshPress || event.repeat) {
-      return;
-    }
+    if (!isFreshPress || event.repeat) return;
 
     if ((KEY_CODES.fire as readonly string[]).includes(event.code)) {
       this.latchedFirePressed = true;
     }
     if ((KEY_CODES.jump as readonly string[]).includes(event.code)) {
       this.latchedJumpPressed = true;
+    }
+    if ((KEY_CODES.grenade as readonly string[]).includes(event.code)) {
+      this.latchedGrenadePressed = true;
+    }
+    if ((KEY_CODES.swap as readonly string[]).includes(event.code)) {
+      this.latchedSwapPressed = true;
     }
     if ((KEY_CODES.pause as readonly string[]).includes(event.code)) {
       this.latchedPausePressed = true;
@@ -367,6 +376,8 @@ interface GamepadState {
   readonly moveY: -1 | 0 | 1;
   readonly fire: boolean;
   readonly jump: boolean;
+  readonly grenade: boolean;
+  readonly swap: boolean;
   readonly pause: boolean;
   readonly confirm: boolean;
 }
@@ -377,6 +388,8 @@ const EMPTY_GAMEPAD_STATE: GamepadState = {
   moveY: 0,
   fire: false,
   jump: false,
+  grenade: false,
+  swap: false,
   pause: false,
   confirm: false,
 };

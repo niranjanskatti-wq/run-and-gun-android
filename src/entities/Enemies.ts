@@ -269,6 +269,62 @@ export class EnemySystem {
     });
   }
 
+  spawnGroundRunner(x: number, y: number): void {
+    this.runnerSeq += 1;
+    this.enemies.push({
+      id: `para-run-${this.runnerSeq}`,
+      kind: 'RUNNER',
+      x,
+      y,
+      vx: -62,
+      vy: 0,
+      facing: -1,
+      hp: 1,
+      alive: true,
+      activated: true,
+      spawnGraceTicks: 16,
+      flashTicks: 0,
+      angleStep: 6,
+      fireCooldown: 999,
+      burstRemaining: 0,
+      burstSpacing: 0,
+      telegraphTicks: 0,
+      animTicks: 0,
+      grounded: true,
+    });
+  }
+
+  appendHomingTargets(out: { id: string; x: number; y: number; priority: number }[]): void {
+    for (const e of this.enemies) {
+      if (!e.alive || !e.activated) continue;
+      const isHeavy = e.kind === 'TURRET' || e.kind === 'WALL_CANNON';
+      out.push({ id: e.id, x: e.x, y: isHeavy ? e.y : e.y - 14, priority: isHeavy ? 3 : 1 });
+    }
+  }
+
+  applySplashDamage(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    camera: Camera,
+    particles: ParticleSystem,
+    audio: AudioHooks,
+    onScore: (points: number) => void,
+  ): void {
+    for (const e of this.enemies) {
+      if (!e.alive || !e.activated) continue;
+      const ey = e.kind === 'TURRET' || e.kind === 'WALL_CANNON' ? e.y : e.y - 14;
+      if (Math.hypot(e.x - x, ey - y) <= radius + 12) {
+        e.hp -= damage;
+        e.flashTicks = 2;
+        if (e.hp <= 0) {
+          this.killEnemy(e, camera, particles, audio, onScore);
+        }
+      }
+    }
+  }
+
   getEnemyHurtbox(e: EnemyEntity): Rect {
     if (e.kind === 'TURRET' || e.kind === 'WALL_CANNON') {
       return { x: e.x - 10, y: e.y - 10, w: 20, h: 20 };

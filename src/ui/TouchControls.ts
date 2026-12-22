@@ -11,10 +11,19 @@ const JUMP_ARROW_SVG = `
   <path fill="#120404" d="M12 40c2-15 16-24 31-20l5-7 7 19-20 2 5-7c-10-4-21 1-24 13z"/>
 </svg>`;
 
+const GRENADE_SVG = `
+<svg viewBox="0 0 48 48" width="28" height="28" aria-hidden="true">
+  <rect x="20" y="6" width="8" height="6" rx="1" fill="#180a02"/>
+  <path fill="#180a02" d="M27 8l9 5-2 3-7-4z"/>
+  <ellipse cx="24" cy="27" rx="11" ry="13" fill="#180a02"/>
+  <path stroke="#ffae42" stroke-width="1.8" d="M15 24h18M15 30h18M24 16v22"/>
+</svg>`;
+
 /**
- * Glossy red translucent multi-touch arcade controls modeled directly on the gameplay screenshot.
- * Uses individual pointerId tracking so left-thumb 8-way aim/run and right-thumb JUMP + SHOOT
- * operate simultaneously with zero stuck buttons across pointercancel, pause, or window blur.
+ * Glossy multi-touch arcade controls forming the classic mobile shooter triangle:
+ * - Bottom-left: glossy red virtual joystick inside directional ring (8-way aim)
+ * - Bottom-right: glossy red SHOOT + JUMP buttons + amber-orange GRENADE button tucked above-left
+ * Uses isolated pointerId tracking with zero stuck inputs on cancel/blur/pause.
  */
 export class TouchControls {
   private readonly input: InputManager;
@@ -24,6 +33,8 @@ export class TouchControls {
   private readonly joyKnob: HTMLDivElement;
   private readonly btnShoot: HTMLButtonElement;
   private readonly btnJump: HTMLButtonElement;
+  private readonly btnGrenade: HTMLButtonElement;
+  private readonly grenadeCountBadge: HTMLSpanElement;
 
   private joyPointerId: number | null = null;
   private joyCenterX = 0;
@@ -32,6 +43,7 @@ export class TouchControls {
 
   private readonly shootIds = new Set<number>();
   private readonly jumpIds = new Set<number>();
+  private readonly grenadeIds = new Set<number>();
 
   constructor(container: HTMLElement, input: InputManager, onAnyTouch: () => void) {
     this.input = input;
@@ -41,7 +53,6 @@ export class TouchControls {
     this.root.className = 'arcade-touch-layer';
     this.root.setAttribute('aria-label', 'Arcade touch controls');
 
-    // Bottom-left glossy red virtual joystick inside directional ring
     this.joyRing = document.createElement('div');
     this.joyRing.className = 'arcade-joy-ring';
     this.joyRing.setAttribute('aria-label', '8-way virtual joystick');
@@ -49,9 +60,19 @@ export class TouchControls {
     this.joyKnob.className = 'arcade-joy-knob';
     this.joyRing.appendChild(this.joyKnob);
 
-    // Bottom-right glossy red Shoot + Jump arcade buttons
     const actions = document.createElement('div');
     actions.className = 'arcade-actions';
+
+    this.btnGrenade = document.createElement('button');
+    this.btnGrenade.type = 'button';
+    this.btnGrenade.className = 'arcade-btn-grenade';
+    this.btnGrenade.setAttribute('aria-label', 'Throw grenade');
+    this.btnGrenade.innerHTML = GRENADE_SVG;
+
+    this.grenadeCountBadge = document.createElement('span');
+    this.grenadeCountBadge.className = 'grenade-btn-badge';
+    this.grenadeCountBadge.textContent = '6';
+    this.btnGrenade.appendChild(this.grenadeCountBadge);
 
     this.btnShoot = document.createElement('button');
     this.btnShoot.type = 'button';
@@ -65,6 +86,7 @@ export class TouchControls {
     this.btnJump.setAttribute('aria-label', 'Jump');
     this.btnJump.innerHTML = JUMP_ARROW_SVG;
 
+    actions.appendChild(this.btnGrenade);
     actions.appendChild(this.btnShoot);
     actions.appendChild(this.btnJump);
 
@@ -85,14 +107,21 @@ export class TouchControls {
     this.btnJump.addEventListener('pointerup', this.onJumpUp);
     this.btnJump.addEventListener('pointercancel', this.onJumpUp);
 
+    this.btnGrenade.addEventListener('pointerdown', this.onGrenadeDown);
+    this.btnGrenade.addEventListener('pointerup', this.onGrenadeUp);
+    this.btnGrenade.addEventListener('pointercancel', this.onGrenadeUp);
+
     window.addEventListener('blur', this.resetAll);
+  }
+
+  setGrenadeCount(count: number): void {
+    this.grenadeCountBadge.textContent = String(count);
+    this.btnGrenade.classList.toggle('empty', count <= 0);
   }
 
   setVisible(visible: boolean): void {
     this.root.classList.toggle('visible', visible);
-    if (!visible) {
-      this.resetAll();
-    }
+    if (!visible) this.resetAll();
   }
 
   readonly resetAll = (): void => {
@@ -101,8 +130,10 @@ export class TouchControls {
     this.joyKnob.classList.remove('active');
     this.shootIds.clear();
     this.jumpIds.clear();
+    this.grenadeIds.clear();
     this.btnShoot.classList.remove('active');
     this.btnJump.classList.remove('active');
+    this.btnGrenade.classList.remove('active');
     this.input.clearTouchInput();
   };
 
@@ -112,15 +143,15 @@ export class TouchControls {
     this.joyRing.removeEventListener('pointermove', this.onJoyMove);
     this.joyRing.removeEventListener('pointerup', this.onJoyUp);
     this.joyRing.removeEventListener('pointercancel', this.onJoyUp);
-
     this.btnShoot.removeEventListener('pointerdown', this.onShootDown);
     this.btnShoot.removeEventListener('pointerup', this.onShootUp);
     this.btnShoot.removeEventListener('pointercancel', this.onShootUp);
-
     this.btnJump.removeEventListener('pointerdown', this.onJumpDown);
     this.btnJump.removeEventListener('pointerup', this.onJumpUp);
     this.btnJump.removeEventListener('pointercancel', this.onJumpUp);
-
+    this.btnGrenade.removeEventListener('pointerdown', this.onGrenadeDown);
+    this.btnGrenade.removeEventListener('pointerup', this.onGrenadeUp);
+    this.btnGrenade.removeEventListener('pointercancel', this.onGrenadeUp);
     window.removeEventListener('blur', this.resetAll);
     this.root.remove();
   }
@@ -135,7 +166,6 @@ export class TouchControls {
     const oy = dist > 0 ? Math.sin(angle) * clamped : 0;
 
     this.joyKnob.style.transform = `translate(${ox.toFixed(1)}px, ${oy.toFixed(1)}px)`;
-    // Preserve full unit direction even when thumb drags outside ring edge
     const nx = dist > 0.5 ? dx / Math.max(dist, this.maxRadius) : 0;
     const ny = dist > 0.5 ? dy / Math.max(dist, this.maxRadius) : 0;
     this.input.setTouchAxis(nx, ny);
@@ -212,6 +242,27 @@ export class TouchControls {
     if (this.jumpIds.size === 0) {
       this.btnJump.classList.remove('active');
       this.input.setTouchButton('jump', false);
+    }
+  };
+
+  private readonly onGrenadeDown = (event: PointerEvent): void => {
+    event.preventDefault();
+    event.stopPropagation();
+    this.onAnyTouch();
+    this.grenadeIds.add(event.pointerId);
+    this.btnGrenade.setPointerCapture(event.pointerId);
+    this.btnGrenade.classList.add('active');
+    this.input.setTouchButton('grenade', true);
+  };
+
+  private readonly onGrenadeUp = (event: PointerEvent): void => {
+    if (!this.grenadeIds.has(event.pointerId)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    this.grenadeIds.delete(event.pointerId);
+    if (this.grenadeIds.size === 0) {
+      this.btnGrenade.classList.remove('active');
+      this.input.setTouchButton('grenade', false);
     }
   };
 }

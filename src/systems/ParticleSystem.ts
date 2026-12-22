@@ -130,6 +130,10 @@ export class ParticleSystem {
     }
   }
 
+  spawnTrailPuff(x: number, y: number, color = '#e4ecf4', size = 3): void {
+    this.spawn('SMOKE', x, y, (this.rand() - 0.5) * 8, -8 - this.rand() * 10, -4, 18, size, color, PALETTE.mtnSlate);
+  }
+
   spawnArmorSpark(x: number, y: number): void {
     for (let i = 0; i < 5; i++) {
       const angle = this.rand() * Math.PI * 2;

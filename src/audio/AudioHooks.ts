@@ -1,14 +1,12 @@
-export type WeaponAudioType = 'DEFAULT' | 'M' | 'S' | 'L' | 'F';
-export type WeaponPickupCode = 'R' | 'S' | 'M' | 'L' | 'F' | 'B';
+export type WeaponAudioType = 'DEFAULT' | 'M' | 'S' | 'H' | 'F' | 'Z' | 'L';
+export type WeaponPickupCode = 'R' | 'S' | 'M' | 'H' | 'F' | 'Z' | 'L' | 'B';
 export type ExplosionSize = 'small' | 'medium' | 'large';
 
 /**
- * Phase 4 Audio Hook interface.
- * Wired cleanly into combat, physics, explosions, pickups, bridges, and boss events
- * so Web Audio / Android SFX attach later without altering gameplay code.
+ * Audio Hook interface wired into combat, physics, explosions, pickups, bridges,
+ * grenades, bunkers, helicopters, fighter jets, and boss events.
  */
 export interface AudioHooks {
-  // Core Phase 3 semantic combat hooks
   onShoot(weapon: WeaponAudioType, aimDir: string): void;
   onHitArmor(): void;
   onExplode(size: ExplosionSize): void;
@@ -18,6 +16,15 @@ export interface AudioHooks {
   onBossStart(): void;
   onBossClear(): void;
   onPauseToggle(paused: boolean): void;
+
+  // Phase 6 Heavy Warfare SFX
+  onGrenadeThrow(): void;
+  onGrenadeBounce(): void;
+  onBunkerCrumble(): void;
+  onHeliRotorTick(): void;
+  onJetFlyby(): void;
+  onAirstrikeWarning(): void;
+  onWeaponSwap(): void;
 
   // Player traversal & flow hooks
   onJump(fromWater: boolean): void;
@@ -44,6 +51,13 @@ export function createNoopAudioHooks(): AudioHooks {
     onBossStart: noop,
     onBossClear: noop,
     onPauseToggle: noop,
+    onGrenadeThrow: noop,
+    onGrenadeBounce: noop,
+    onBunkerCrumble: noop,
+    onHeliRotorTick: noop,
+    onJetFlyby: noop,
+    onAirstrikeWarning: noop,
+    onWeaponSwap: noop,
     onJump: noop,
     onLand: noop,
     onDropThrough: noop,

@@ -9,10 +9,14 @@ import {
 } from '../core/Config';
 import type { GameState } from '../core/GameStateMachine';
 import type { InputSnapshot } from '../core/InputManager';
+import type { AircraftSystem } from '../entities/Aircraft';
 import type { BossClearBonus, BossFortress } from '../entities/BossFortress';
 import type { BridgeSystem } from '../entities/Bridge';
+import type { BunkerSystem } from '../entities/Bunkers';
 import type { EnemySystem } from '../entities/Enemies';
 import { AIM_VECTORS, type PlayerDebugSnapshot } from '../entities/EntityTypes';
+import type { GrenadeSystem } from '../entities/Grenades';
+import type { HelicopterSystem } from '../entities/Helicopters';
 import {
   getBarrierColor,
   type EquippedWeapon,
@@ -50,6 +54,8 @@ export interface RenderFrameData {
   isNewHighScore: boolean;
   loopNumber: number;
   equippedWeapon: EquippedWeapon;
+  inactiveWeapon: EquippedWeapon | null;
+  grenadeCount: number;
   rapidStacks: number;
   barrierTicks: number;
   victoryPose: boolean;
@@ -57,6 +63,10 @@ export interface RenderFrameData {
   particles: ParticleSystem;
   lighting: LightingVFX;
   weaponEntities: WeaponEntitiesSystem;
+  grenades: GrenadeSystem;
+  bunkers: BunkerSystem;
+  helicopters: HelicopterSystem;
+  aircraft: AircraftSystem;
   enemies: EnemySystem;
   bridges: BridgeSystem;
   boss: BossFortress;
@@ -224,6 +234,9 @@ export class PixelRenderer {
     // 9. Exploding suspended jungle bridges
     data.bridges.render(ctx, camera, tickCount);
 
+    // 9.5 Destructible pillbox bunkers, collapsible watchtowers, volatile red fuel barrels
+    data.bunkers.render(ctx, camera, tickCount);
+
     // 10. Armored Wall Weapon Pods, Flying Capsules, Bouncing Winged Falcon Badges
     data.weaponEntities.render(ctx, camera, tickCount);
 
@@ -232,6 +245,9 @@ export class PixelRenderer {
 
     // 12. Enemy roster
     data.enemies.render(ctx, camera, tickCount);
+
+    // 12.5 Attack & Transport Helicopters + Paratroopers
+    data.helicopters.render(ctx, camera, tickCount);
 
     // 13. Spinning brass shell casings ejecting onto ground
     data.lighting.renderShellCasings(ctx, camera);
@@ -252,11 +268,17 @@ export class PixelRenderer {
       );
     }
 
+    // 14.5 Active flying/bouncing hand grenades
+    data.grenades.render(ctx, camera);
+
     // 15. Multi-band living shimmering water surface drawn over submerged feet
     this.drawWaterZones(ctx, level, camera, tickCount);
 
     // 16. Waterfall churning base mist clouds
     this.drawWaterfallMist(ctx, camera, tickCount);
+
+    // 16.5 Supersonic Fighter Jets, Supply Cargo Planes, Parachute Crates, Airstrike Warning
+    data.aircraft.render(ctx, camera, tickCount);
 
     // 17. Pooled projectiles & multi-stage heavy explosions w/ shockwave rings
     data.projectiles.render(ctx, camera, tickCount);
@@ -510,11 +532,26 @@ export class PixelRenderer {
     const wLabel = data.equippedWeapon === 'DEFAULT' ? 'RIFLE' : data.equippedWeapon;
     const rapidText = data.rapidStacks > 0 ? ` R+${data.rapidStacks}` : '';
     const loopText = data.loopNumber > 1 ? ` L${data.loopNumber}` : '';
-    const wStr = `WPN:${wLabel}${rapidText}${loopText}`;
+    const secLabel = data.inactiveWeapon ? ` [${data.inactiveWeapon === 'DEFAULT' ? 'RFL' : data.inactiveWeapon}]` : '';
+    const wStr = `${wLabel}${rapidText}${secLabel}${loopText}`;
     ctx.fillStyle = 'rgba(0,0,0,0.75)';
     ctx.fillText(wStr, vw - 5, 30);
     ctx.fillStyle = PALETTE.starCyan;
     ctx.fillText(wStr, vw - 6, 29);
+
+    // Compact pixel grenade icon + count tucked immediately beneath weapon line
+    const gx = vw - 29;
+    const gy = 39;
+    ctx.fillStyle = '#08060a';
+    ctx.fillRect(gx, gy, 7, 8);
+    ctx.fillStyle = data.grenadeCount > 0 ? '#508a38' : '#404448';
+    ctx.fillRect(gx + 1, gy + 2, 5, 5);
+    ctx.fillStyle = '#ffe058';
+    ctx.fillRect(gx + 2, gy, 3, 2);
+    ctx.fillStyle = 'rgba(0,0,0,0.75)';
+    ctx.fillText(`x${data.grenadeCount}`, vw - 5, gy + 1);
+    ctx.fillStyle = data.grenadeCount > 0 ? '#ffaa38' : '#80848c';
+    ctx.fillText(`x${data.grenadeCount}`, vw - 6, gy);
     ctx.textAlign = 'left';
 
     if (!data.debugMode) return;

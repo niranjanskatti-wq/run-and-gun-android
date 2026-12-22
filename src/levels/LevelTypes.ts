@@ -53,11 +53,10 @@ export interface BridgeSpan {
   readonly y: number;
   readonly segmentCount: number;
   readonly segmentWidth: number;
-  /** Player X coordinate where Phase 3 detonation sequence begins. */
   readonly triggerX: number;
 }
 
-export type WeaponCode = 'R' | 'S' | 'M' | 'L' | 'F' | 'B';
+export type WeaponCode = 'R' | 'S' | 'M' | 'H' | 'F' | 'Z' | 'L' | 'B';
 
 export interface WeaponPodMarker {
   readonly id: string;
@@ -83,17 +82,51 @@ export interface EnemySpawnMarker {
   readonly facing: -1 | 1;
 }
 
+// === Phase 6 Heavy Warfare Set Pieces ===
+export interface BunkerMarker {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly facing: -1 | 1;
+  readonly loot?: WeaponCode;
+}
+
+export interface WatchtowerMarker {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+  readonly height: number;
+}
+
+export interface FuelBarrelMarker {
+  readonly id: string;
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface HelicopterSpawnMarker {
+  readonly id: string;
+  readonly kind: 'ATTACK' | 'TRANSPORT';
+  readonly triggerX: number;
+  readonly hoverY: number;
+}
+
+export interface AircraftTriggerMarker {
+  readonly id: string;
+  readonly kind: 'JET_STRIKE' | 'CARGO_DROP';
+  readonly triggerX: number;
+  readonly altitudeY: number;
+  readonly weaponType?: WeaponCode;
+}
+
 export interface LevelData {
   readonly id: string;
   readonly name: string;
   readonly width: number;
   readonly height: number;
   readonly playerSpawn: SpawnPoint;
-  /** Camera left-edge X coordinate where boss lock clamps scrolling. */
   readonly bossLockX: number | null;
-  /** Player center X that activates boss lock when crossed. */
   readonly bossLockTriggerX: number | null;
-  /** Optional debug finish beacon X coordinate to verify BOSS_CLEAR state. */
   readonly stageGoalX: number | null;
   readonly solids: readonly SolidRect[];
   readonly oneWayLedges: readonly OneWayLedge[];
@@ -106,4 +139,9 @@ export interface LevelData {
   readonly weaponPods: readonly WeaponPodMarker[];
   readonly capsuleTriggers: readonly CapsuleTrigger[];
   readonly enemySpawns: readonly EnemySpawnMarker[];
+  readonly bunkers: readonly BunkerMarker[];
+  readonly watchtowers: readonly WatchtowerMarker[];
+  readonly fuelBarrels: readonly FuelBarrelMarker[];
+  readonly helicopterSpawns: readonly HelicopterSpawnMarker[];
+  readonly aircraftTriggers: readonly AircraftTriggerMarker[];
 }

@@ -219,24 +219,24 @@ export const STAGE_1_JUNGLE: LevelData = {
     },
   ],
 
-  // === Phase 3 Embedded Silver Weapon Pods ===
+  // === Embedded Silver Weapon Pods ===
   weaponPods: [
-    // Opening pod positioned directly between floating ledges (matches Image 1!)
-    { id: 'pod-1', x: 190, y: 148, weaponType: 'R' },
+    // Opening pod positioned directly between floating ledges
+    { id: 'pod-1', x: 190, y: 148, weaponType: 'H' },
     { id: 'pod-2', x: 1668, y: 154, weaponType: 'M' },
-    { id: 'pod-3', x: 2472, y: 154, weaponType: 'L' },
-    { id: 'pod-4', x: 2936, y: 154, weaponType: 'F' },
+    { id: 'pod-3', x: 2472, y: 154, weaponType: 'Z' },
+    { id: 'pod-4', x: 2936, y: 154, weaponType: 'L' },
   ],
 
-  // === Phase 3 Flying Weapon Capsule Triggers ===
+  // === Flying Weapon Capsule Triggers ===
   capsuleTriggers: [
     { id: 'cap-1', triggerX: 460, spawnY: 64, weaponType: 'S' },
     { id: 'cap-2', triggerX: 1480, spawnY: 58, weaponType: 'R' },
-    { id: 'cap-3', triggerX: 2360, spawnY: 60, weaponType: 'S' },
+    { id: 'cap-3', triggerX: 2360, spawnY: 60, weaponType: 'F' },
     { id: 'cap-4', triggerX: 3180, spawnY: 64, weaponType: 'B' },
   ],
 
-  // === Phase 3 Enemy & Boss Spawners ===
+  // === Enemy & Boss Spawners ===
   enemySpawns: [
     { id: 'run-1', type: 'RUNNER', x: 214, y: 120, facing: -1 },
     { id: 'run-2', type: 'RUNNER', x: 356, y: 120, facing: -1 },
@@ -254,5 +254,48 @@ export const STAGE_1_JUNGLE: LevelData = {
     { id: 'wc-1', type: 'WALL_CANNON', x: 3632, y: 116, facing: -1 },
     { id: 'wc-2', type: 'WALL_CANNON', x: 3632, y: 148, facing: -1 },
     { id: 'boss-core', type: 'BOSS_CORE', x: 3696, y: 154, facing: -1 },
+  ],
+
+  // === Phase 6 Destructible Military Bunkers ===
+  bunkers: [
+    // Beat 2: First Concrete Pillbox Bunker defending cliff split
+    { id: 'bunker-1', x: 726, y: 188, facing: -1, loot: 'F' },
+    // Beat 5: Heavy Bunker Gauntlet after Bridge 2
+    { id: 'bunker-2', x: 2510, y: 184, facing: -1, loot: 'Z' },
+    { id: 'bunker-3', x: 3250, y: 192, facing: -1, loot: 'H' },
+  ],
+
+  // === Phase 6 Collapsible Watchtowers ===
+  watchtowers: [
+    { id: 'tower-1', x: 1024, y: 152, height: 66 },
+    { id: 'tower-2', x: 2948, y: 188, height: 62 },
+  ],
+
+  // === Phase 6 Volatile Red Fuel Barrels ===
+  fuelBarrels: [
+    { id: 'barrel-1', x: 312, y: 120 },
+    { id: 'barrel-2', x: 328, y: 120 },
+    { id: 'barrel-3', x: 708, y: 188 },
+    { id: 'barrel-4', x: 1004, y: 152 },
+    { id: 'barrel-5', x: 2492, y: 184 },
+    { id: 'barrel-6', x: 3230, y: 192 },
+  ],
+
+  // === Phase 6 Helicopters (Transport Troop Drop & Attack Gunship Mini-Boss) ===
+  helicopterSpawns: [
+    // Beat 3: Troop Transport Chopper right after Bridge 1
+    { id: 'heli-trans-1', kind: 'TRANSPORT', triggerX: 1260, hoverY: 62 },
+    // Beat 4: Mid-Stage Attack Gunship Helicopter Mini-Boss
+    { id: 'heli-atk-1', kind: 'ATTACK', triggerX: 1620, hoverY: 56 },
+  ],
+
+  // === Phase 6 Aircraft (Cargo Supply Drops & Supersonic Airstrike Jet) ===
+  aircraftTriggers: [
+    // Beat 4: Supply Cargo Plane dropping heavy weapons & +3 Grenades
+    { id: 'cargo-1', kind: 'CARGO_DROP', triggerX: 1520, altitudeY: 40, weaponType: 'H' },
+    // Beat 5: Supersonic Fighter Jet Airstrike Run over Bunker Gauntlet
+    { id: 'jet-1', kind: 'JET_STRIKE', triggerX: 2560, altitudeY: 44 },
+    // Second Cargo Plane ahead of Boss Fortress
+    { id: 'cargo-2', kind: 'CARGO_DROP', triggerX: 3060, altitudeY: 42, weaponType: 'Z' },
   ],
 };

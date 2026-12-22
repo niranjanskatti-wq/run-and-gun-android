@@ -10,17 +10,21 @@ import {
   saveSettings,
   type TouchVisibilityMode,
 } from './core/Storage';
+import { AircraftSystem } from './entities/Aircraft';
 import { BossFortress, type BossClearBonus } from './entities/BossFortress';
 import { BridgeSystem } from './entities/Bridge';
+import { BunkerSystem, type BlastTrigger } from './entities/Bunkers';
 import { EnemySystem } from './entities/Enemies';
 import { rectsOverlap } from './entities/EntityTypes';
+import { GrenadeSystem } from './entities/Grenades';
+import { HelicopterSystem } from './entities/Helicopters';
 import { Player } from './entities/Player';
 import { PlayerArsenal, WeaponEntitiesSystem } from './entities/Weapons';
 import { STAGE_1_JUNGLE } from './levels/Stage1Jungle';
 import { LightingVFX } from './rendering/LightingVFX';
 import { PixelRenderer, type BossClearChoice } from './rendering/PixelRenderer';
 import { ParticleSystem } from './systems/ParticleSystem';
-import { ProjectileSystem } from './systems/ProjectileSystem';
+import { ProjectileSystem, type HomingTarget } from './systems/ProjectileSystem';
 import { HudOverlay } from './ui/HudOverlay';
 import { TouchControls } from './ui/TouchControls';
 import { createNoopUiHooks, type UiHooks } from './ui/UiHooks';
@@ -57,12 +61,16 @@ function bootstrap(): void {
   const audio = new AudioEngine(settings.muted);
   const ui: UiHooks = createNoopUiHooks();
 
-  // Phase 3 combat systems
+  // Combat & Phase 6 Heavy Warfare systems
   const particles = new ParticleSystem();
   const lighting = new LightingVFX();
   const projectiles = new ProjectileSystem();
   const arsenal = new PlayerArsenal();
+  const grenades = new GrenadeSystem();
   const weaponEntities = new WeaponEntitiesSystem();
+  const bunkers = new BunkerSystem();
+  const helicopters = new HelicopterSystem();
+  const aircraft = new AircraftSystem();
   const enemies = new EnemySystem();
   const bridges = new BridgeSystem();
   const boss = new BossFortress();
@@ -95,6 +103,9 @@ function bootstrap(): void {
   let bossClearChoice: BossClearChoice = 'NEXT_LOOP';
   let prevMenuMoveY: -1 | 0 | 1 = 0;
 
+  // Pre-allocated homing target list (reused per tick to avoid GC)
+  const homingTargets: HomingTarget[] = [];
+
   const isTouchControlsShown = (): boolean => {
     if (settings.touchMode === 'ON') return true;
     if (settings.touchMode === 'OFF') return false;
@@ -103,9 +114,7 @@ function bootstrap(): void {
 
   const addScore = (points: number): void => {
     score += points;
-    if (score > highScore) {
-      highScore = score;
-    }
+    if (score > highScore) highScore = score;
     while (score >= nextOneUpScore) {
       nextOneUpScore += ONE_UP_SCORE_STEP;
       player.grantExtraLife();
@@ -130,10 +139,14 @@ function bootstrap(): void {
     camera.configure(baseLevel.width, baseLevel.bossLockX);
     player.reset(baseLevel.playerSpawn);
     arsenal.resetFull();
+    grenades.resetFull();
     particles.reset();
     lighting.reset();
     projectiles.reset();
     weaponEntities.reset(baseLevel);
+    bunkers.reset(baseLevel, loopNumber);
+    helicopters.reset(baseLevel, loopNumber);
+    aircraft.reset(baseLevel, loopNumber);
     enemies.reset(baseLevel, loopNumber);
     bridges.reset(baseLevel);
     boss.reset(loopNumber);
@@ -147,9 +160,7 @@ function bootstrap(): void {
 
   const touchControls = new TouchControls(appRoot, input, () => {
     audio.unlock();
-    if (!coarsePointerDetected) {
-      coarsePointerDetected = true;
-    }
+    if (!coarsePointerDetected) coarsePointerDetected = true;
   });
 
   const syncTouchVisibility = (): void => {
@@ -180,8 +191,7 @@ function bootstrap(): void {
     },
     onRestartStage: () => {
       audio.unlock();
-      const baseLoop = settings.difficulty === 'HARD' ? 2 : 1;
-      resetStage(baseLoop, false);
+      resetStage(settings.difficulty === 'HARD' ? 2 : 1, false);
       audio.onPauseToggle(false);
       audio.startStageMusic();
       titleFlashAlpha = 0.75;
@@ -231,14 +241,13 @@ function bootstrap(): void {
     syncTouchVisibility();
   });
 
-  // Unlock Web Audio cleanly on first trusted gesture
   const unlockOnce = (): void => {
     audio.unlock();
   };
   window.addEventListener('pointerdown', unlockOnce, { passive: true });
   window.addEventListener('keydown', unlockOnce, { passive: true });
 
-  // Handle direct canvas taps (TITLE start, GAME_OVER retry, BOSS_CLEAR button select)
+  // Direct canvas taps: TITLE start, GAME_OVER retry, BOSS_CLEAR choice, and top-right Weapon Swap badge!
   const onCanvasPointerDown = (event: PointerEvent): void => {
     audio.unlock();
     if (hud.isStarModalOpen) return;
@@ -248,13 +257,19 @@ function bootstrap(): void {
       tryLockAndroidLandscape();
     }
 
+    if (fsm.is('PLAYING')) {
+      const vp = renderer.clientToVirtual(event.clientX, event.clientY);
+      // Tapping compact weapon swap badge in top-right HUD swaps Primary <-> Secondary
+      if (vp.x >= camera.width - 96 && vp.y >= 24 && vp.y <= 50) {
+        arsenal.swapSlot(audio);
+      }
+      return;
+    }
+
     if (fsm.is('BOSS_CLEAR') && fsm.elapsedTicks > 12) {
       const vp = renderer.clientToVirtual(event.clientX, event.clientY);
-      if (vp.y >= 176 && vp.y <= 202) {
-        bossClearChoice = 'PLAY_AGAIN';
-      } else if (vp.y >= 152 && vp.y < 176) {
-        bossClearChoice = 'NEXT_LOOP';
-      }
+      if (vp.y >= 176 && vp.y <= 202) bossClearChoice = 'PLAY_AGAIN';
+      else if (vp.y >= 152 && vp.y < 176) bossClearChoice = 'NEXT_LOOP';
       input.setTouchButton('confirm', true);
       window.setTimeout(() => input.setTouchButton('confirm', false), 60);
       return;
@@ -321,6 +336,7 @@ function bootstrap(): void {
 
           const playableLevel = bridges.filterPlayableLevel(baseLevel);
 
+          // 1. Update player movement & physics
           const prevLives = player.currentLives;
           const outcome = player.update(fixedDt, snapshot, playableLevel, camera, audio);
           const pSnap = player.getSnapshot();
@@ -337,7 +353,13 @@ function bootstrap(): void {
             ui.onLivesChange(lastReportedLives);
           }
 
+          // 2. Dual-weapon swap + Grenades + Weapon Arsenal firing
+          if (snapshot.swapWeaponPressed) {
+            arsenal.swapSlot(audio);
+          }
+
           arsenal.tick();
+          grenades.tick();
           if (pSnap.state !== 'RESPAWNING' && !player.isVictoryPose) {
             const fired = arsenal.tryFire(
               pSnap.aimOriginX,
@@ -348,6 +370,7 @@ function bootstrap(): void {
               projectiles,
               particles,
               audio,
+              camera,
             );
             if (fired) {
               lighting.spawnShellCasing(pSnap.aimOriginX, pSnap.aimOriginY, pSnap.facing);
@@ -355,8 +378,14 @@ function bootstrap(): void {
                 arsenal.equipped === 'L' ? 'CYAN' : arsenal.equipped === 'S' ? 'RED' : 'WARM';
               lighting.spawnGlow(pSnap.aimOriginX, pSnap.aimOriginY, 22, bloomKind, 5);
             }
-          }
 
+            if (snapshot.grenadePressed) {
+              grenades.tryThrow(pSnap.aimOriginX, pSnap.aimOriginY, pSnap.facing, pSnap.aimDir, audio);
+            }
+          }
+          touchControls.setGrenadeCount(grenades.count);
+
+          // 3. Camera & Boss Lock
           camera.update(player.x, baseLevel.bossLockTriggerX, fixedDt);
           if (!wasBossLocked && camera.isBossLocked) {
             wasBossLocked = true;
@@ -364,26 +393,23 @@ function bootstrap(): void {
           }
 
           bridges.update(player.x, camera, particles, audio);
-          projectiles.update(fixedDt, camera);
 
-          weaponEntities.update(
-            fixedDt,
-            tickCount,
-            camera,
-            playableLevel,
-            pSnap.hurtbox,
-            player.x,
-            arsenal,
-            projectiles,
-            particles,
-            audio,
-            addScore,
-          );
+          // 4. Build live homing lock-on target list (helicopters, jets, boss, bunkers, turrets)
+          homingTargets.length = 0;
+          aircraft.appendHomingTargets(homingTargets);
+          helicopters.appendHomingTargets(homingTargets);
+          boss.appendHomingTargets(homingTargets);
+          bunkers.appendHomingTargets(homingTargets);
+          enemies.appendHomingTargets(homingTargets);
 
+          projectiles.update(fixedDt, camera, homingTargets, (tx, ty) => {
+            particles.spawnTrailPuff(tx, ty, '#e8eef8', 3);
+          });
+
+          // 5. Handle splash-damage helper used by Grenades, Fuel Barrels, and Heavy Bazooka RPGs
+          const pendingBlasts: BlastTrigger[] = [];
           const handlePlayerHit = (): void => {
-            if (arsenal.barrierTicks > 0 || player.isInvincible || boss.phase === 'DYING') {
-              return;
-            }
+            if (arsenal.barrierTicks > 0 || player.isInvincible || boss.phase === 'DYING') return;
             const hitResult = player.takeEnemyHit(playableLevel, camera, audio);
             if (hitResult === 'CONTINUE') {
               arsenal.resetOnDeath();
@@ -400,6 +426,119 @@ function bootstrap(): void {
             }
           };
 
+          const handleBunkerLoot = (lx: number, ly: number, weapon: typeof baseLevel.weaponPods[number]['weaponType'] | null): void => {
+            grenades.addAmmo(3);
+            particles.spawnLabelPopup(lx, ly - 10, '+3 GREN', '#ffaa38');
+            if (weapon) weaponEntities.spawnBadge(lx, ly, weapon);
+          };
+
+          // 6. Weapon Pods, Capsules, Badges
+          weaponEntities.update(
+            fixedDt,
+            tickCount,
+            camera,
+            playableLevel,
+            pSnap.hurtbox,
+            player.x,
+            arsenal,
+            projectiles,
+            particles,
+            audio,
+            addScore,
+          );
+
+          // 7. Bunkers, Watchtowers & Volatile Red Fuel Barrels
+          const bunkerBlasts = bunkers.update(
+            loopNumber,
+            tickCount,
+            camera,
+            player.x,
+            pSnap.hurtbox.y + pSnap.hurtbox.h / 2,
+            projectiles,
+            particles,
+            audio,
+            addScore,
+            handleBunkerLoot,
+          );
+          for (const bl of bunkerBlasts) pendingBlasts.push(bl);
+
+          // 8. Hand Grenades physics, bounce, direct-hit & fuse detonation
+          const grenadeBlasts = grenades.update(fixedDt, playableLevel, camera, particles, audio);
+          for (const gb of grenadeBlasts) pendingBlasts.push(gb);
+
+          // Direct hit detonation check for flying grenades against enemies/bunkers/choppers
+          for (const g of grenades.activeGrenades) {
+            if (!g.active) continue;
+            const gr = { x: g.x - 5, y: g.y - 5, w: 10, h: 10 };
+            let hit = false;
+            for (const b of bunkers.bunkers) {
+              if (b.alive && rectsOverlap(gr, { x: b.x + 2, y: b.y - 30, w: 48, h: 30 })) {
+                hit = true;
+                break;
+              }
+            }
+            if (!hit) {
+              for (const e of enemies.enemies) {
+                if (e.alive && e.activated && rectsOverlap(gr, enemies.getEnemyHurtbox(e))) {
+                  hit = true;
+                  break;
+                }
+              }
+            }
+            if (hit) {
+              pendingBlasts.push(grenades.detonateAt(g, camera, particles, audio));
+            }
+          }
+
+          // Process chained blast radii (capped safely at 8 per tick to avoid infinite loops)
+          let processedBlasts = 0;
+          while (pendingBlasts.length > 0 && processedBlasts < 8) {
+            const blast = pendingBlasts.shift()!;
+            processedBlasts += 1;
+            lighting.stampScorch(blast.x, blast.y + 4, 12);
+            enemies.applySplashDamage(blast.x, blast.y, blast.radius, blast.damage, camera, particles, audio, addScore);
+            helicopters.applySplashDamage(blast.x, blast.y, blast.radius, blast.damage, camera, particles, audio, addScore);
+            bunkers.applySplashDamage(blast.x, blast.y, blast.radius, blast.damage, camera, particles, audio, addScore, handleBunkerLoot, pendingBlasts);
+            boss.applySplashDamage(blast.x, blast.y, blast.radius, blast.damage, camera, enemies, projectiles, particles, audio, addScore, () => player.setVictoryPose(true));
+          }
+
+          // 9. Helicopters & Paratroopers
+          helicopters.update(
+            fixedDt,
+            tickCount,
+            loopNumber,
+            camera,
+            playableLevel,
+            player.x,
+            pSnap.hurtbox.y + pSnap.hurtbox.h / 2,
+            pSnap.hurtbox,
+            arsenal.barrierTicks > 0,
+            projectiles,
+            particles,
+            audio,
+            handlePlayerHit,
+            addScore,
+            (rx, ry) => enemies.spawnGroundRunner(rx, ry),
+          );
+
+          // 10. Fighter Jets & Supply Cargo Plane Airdrops
+          aircraft.update(
+            fixedDt,
+            camera,
+            playableLevel,
+            player.x,
+            pSnap.hurtbox,
+            projectiles,
+            particles,
+            audio,
+            addScore,
+            (weapon) => {
+              arsenal.applyPickup(weapon, audio);
+              grenades.addAmmo(3);
+            },
+          );
+
+          // 11. Ground Enemy Roster
           enemies.update(
             fixedDt,
             loopNumber,
@@ -416,6 +555,7 @@ function bootstrap(): void {
             addScore,
           );
 
+          // 12. Enemy projectiles vs player hurtbox
           if (fsm.is('PLAYING') && boss.phase !== 'DYING') {
             for (const b of projectiles.enemyBullets) {
               if (!b.active) continue;
@@ -426,13 +566,25 @@ function bootstrap(): void {
                   particles.spawnArmorSpark(b.x, b.y);
                 } else if (!player.isInvincible) {
                   b.active = false;
+                  if (b.kind === 'BOMB' || b.kind === 'ROCKET') {
+                    particles.spawnExplosion(b.x, b.y, 'medium');
+                    audio.onExplode('medium');
+                  }
                   handlePlayerHit();
                   break;
                 }
+              } else if (b.kind === 'BOMB' && b.y >= 190) {
+                // Whistling carpet bombs detonate on terrain impact!
+                b.active = false;
+                particles.spawnExplosion(b.x, b.y, 'large');
+                audio.onExplode('medium');
+                camera.shake(3.4, 0.18);
+                lighting.stampScorch(b.x, b.y, 10);
               }
             }
           }
 
+          // 13. Upgraded Fortress Boss
           if (fsm.is('PLAYING')) {
             const bossResult = boss.update(
               loopNumber,
@@ -542,6 +694,8 @@ function bootstrap(): void {
         isNewHighScore,
         loopNumber,
         equippedWeapon: arsenal.equipped,
+        inactiveWeapon: arsenal.inactiveWeapon,
+        grenadeCount: grenades.count,
         rapidStacks: arsenal.rapidStacks,
         barrierTicks: arsenal.barrierTicks,
         victoryPose: player.isVictoryPose,
@@ -549,6 +703,10 @@ function bootstrap(): void {
         particles,
         lighting,
         weaponEntities,
+        grenades,
+        bunkers,
+        helicopters,
+        aircraft,
         enemies,
         bridges,
         boss,
@@ -558,7 +716,6 @@ function bootstrap(): void {
     },
   });
 
-  // Pause automatically & clear touch inputs when tab/app goes to background
   const onVisibilityChange = (): void => {
     if (document.hidden) {
       touchControls.resetAll();

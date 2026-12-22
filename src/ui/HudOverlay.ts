@@ -196,8 +196,8 @@ export class HudOverlay {
         </div>
         <div class="retro-section-label">CONTROLS</div>
         <div class="controls-mini">
-          <div>TOUCH: Joystick 8-way · Red Burst FIRE · Arrow JUMP</div>
-          <div>KEYS: WASD/Arrows · J/Z Shoot · K/X/Space Jump · Esc/P Pause</div>
+          <div>TOUCH: Joystick 8-way · Burst FIRE · Arrow JUMP · Amber GRENADE · Tap WPN to swap</div>
+          <div>KEYS: WASD/Arrows · J/Z Fire · K/X/Space Jump · G/Shift Grenade · Q/Tab Swap · Esc/P Pause</div>
         </div>
         <button type="button" class="retro-menu-btn close-btn" data-close="1">CLOSE</button>
       </div>

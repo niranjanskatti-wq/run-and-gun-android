@@ -334,23 +334,84 @@ export class AudioEngine implements AudioHooks {
         this.playNoiseBurst(this.sfxGain, t, 0.03, 2800, 0.08, 'highpass');
         break;
       case 'M':
-        this.playTone(this.sfxGain, 'square', 460, t, 0.045, 0.16, 120);
-        this.playNoiseBurst(this.sfxGain, t, 0.035, 1900, 0.12, 'bandpass');
+        this.playTone(this.sfxGain, 'square', 460, t, 0.042, 0.16, 120);
+        this.playNoiseBurst(this.sfxGain, t, 0.035, 2100, 0.13, 'bandpass');
         break;
       case 'S':
         this.playTone(this.sfxGain, 'square', 920, t, 0.09, 0.18, 220);
         this.playTone(this.sfxGain, 'triangle', 580, t, 0.08, 0.14, 160);
         this.playNoiseBurst(this.sfxGain, t, 0.05, 3400, 0.1, 'highpass');
         break;
+      case 'H':
+        // Whistling shoulder-fired missile whoosh
+        this.playNoiseBurst(this.sfxGain, t, 0.22, 1100, 0.2, 'bandpass');
+        this.playTone(this.sfxGain, 'sawtooth', 420, t, 0.18, 0.12, 920);
+        break;
+      case 'Z':
+        // Heavy Bazooka/RPG hollow thump + rocket ignition
+        this.playTone(this.sfxGain, 'triangle', 190, t, 0.18, 0.28, 48);
+        this.playNoiseBurst(this.sfxGain, t, 0.24, 640, 0.25, 'lowpass');
+        break;
       case 'L':
-        this.playTone(this.sfxGain, 'sawtooth', 1480, t, 0.12, 0.17, 290);
-        this.playTone(this.sfxGain, 'square', 1120, t + 0.01, 0.1, 0.11, 210);
+        // Piercing Rail Laser zap
+        this.playTone(this.sfxGain, 'sawtooth', 1680, t, 0.14, 0.19, 260);
+        this.playTone(this.sfxGain, 'square', 1240, t + 0.01, 0.11, 0.12, 190);
         break;
       case 'F':
-        this.playNoiseBurst(this.sfxGain, t, 0.14, 720, 0.2, 'bandpass');
-        this.playTone(this.sfxGain, 'triangle', 260, t, 0.12, 0.14, 95);
+        // Roaring flamethrower burst
+        this.playNoiseBurst(this.sfxGain, t, 0.13, 520, 0.16, 'bandpass');
+        this.playTone(this.sfxGain, 'triangle', 180, t, 0.1, 0.09, 90);
         break;
     }
+  }
+
+  onGrenadeThrow(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    // Pin pull metallic tick + soft toss whoosh
+    this.playTone(this.sfxGain, 'square', 1920, t, 0.025, 0.1, 1480);
+    this.playNoiseBurst(this.sfxGain, t + 0.03, 0.09, 1400, 0.1, 'bandpass');
+  }
+
+  onGrenadeBounce(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'triangle', 980, t, 0.038, 0.14, 620);
+  }
+
+  onBunkerCrumble(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playNoiseBurst(this.sfxGain, t, 0.48, 340, 0.34, 'lowpass');
+    this.playNoiseBurst(this.sfxGain, t + 0.08, 0.36, 780, 0.2, 'bandpass');
+    this.playTone(this.sfxGain, 'triangle', 95, t, 0.4, 0.28, 30);
+  }
+
+  onHeliRotorTick(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playNoiseBurst(this.sfxGain, t, 0.06, 260, 0.12, 'lowpass');
+  }
+
+  onJetFlyby(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playNoiseBurst(this.sfxGain, t, 0.55, 920, 0.22, 'bandpass');
+    this.playTone(this.sfxGain, 'sawtooth', 260, t, 0.48, 0.08, 88);
+  }
+
+  onAirstrikeWarning(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 2; i++) {
+      this.playTone(this.sfxGain, 'sawtooth', 880, t + i * 0.22, 0.14, 0.18, 620);
+    }
+  }
+
+  onWeaponSwap(): void {
+    if (!this.ctx || !this.sfxGain || this.muted) return;
+    const t = this.ctx.currentTime;
+    this.playTone(this.sfxGain, 'square', 740, t, 0.035, 0.11, 1080);
   }
 
   onHitArmor(): void {

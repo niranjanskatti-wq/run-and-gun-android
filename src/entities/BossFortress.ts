@@ -45,18 +45,20 @@ export class BossFortress {
   dyingTicks = 0;
   private sniperRespawnTicks = 90;
   private sniperSeq = 0;
+  private missileBarrageCooldown = 140;
   private totalCannonsDestroyed = 0;
   private seed = 0x9e3779b9;
 
   reset(loopNumber: number): void {
     const scale = 1 + (loopNumber - 1) * 0.35;
     this.phase = 'DORMANT';
-    this.coreMaxHp = Math.round(34 * scale);
+    this.coreMaxHp = Math.round(38 * scale);
     this.coreHp = this.coreMaxHp;
     this.coreFlashTicks = 0;
     this.dyingTicks = 0;
     this.sniperRespawnTicks = 55;
     this.sniperSeq = 0;
+    this.missileBarrageCooldown = Math.max(95, 165 - (loopNumber - 1) * 20);
     this.totalCannonsDestroyed = 0;
 
     const cannonHp = Math.round(14 * scale);
@@ -84,6 +86,68 @@ export class BossFortress {
         aimAngle: Math.PI,
       },
     ];
+  }
+
+  appendHomingTargets(out: { id: string; x: number; y: number; priority: number }[]): void {
+    if (this.phase !== 'ACTIVE') return;
+    for (const c of this.cannons) {
+      if (c.alive) out.push({ id: c.id, x: c.x, y: c.y, priority: 4 });
+    }
+    out.push({ id: 'boss-core', x: this.coreX, y: this.coreY, priority: 5 });
+  }
+
+  applySplashDamage(
+    x: number,
+    y: number,
+    radius: number,
+    damage: number,
+    camera: Camera,
+    enemies: EnemySystem,
+    projectiles: ProjectileSystem,
+    particles: ParticleSystem,
+    audio: AudioHooks,
+    onScore: (pts: number) => void,
+    onCoreDestroyed: () => void,
+  ): void {
+    if (this.phase !== 'ACTIVE') return;
+    for (const c of this.cannons) {
+      if (!c.alive) continue;
+      if (Math.hypot(c.x - x, c.y - y) <= radius + 14) {
+        c.hp -= damage;
+        c.flashTicks = 2;
+        if (c.hp <= 0) {
+          c.alive = false;
+          this.totalCannonsDestroyed += 1;
+          audio.onExplode('large');
+          camera.shake(4.0, 0.25);
+          particles.spawnExplosion(c.x, c.y, 'large');
+          particles.spawnScorePopup(c.x - 6, c.y - 12, 1000);
+          onScore(1000);
+        }
+      }
+    }
+    if (Math.hypot(this.coreX - x, this.coreY - y) <= radius + 18) {
+      this.coreHp -= damage;
+      this.coreFlashTicks = 2;
+      if (this.coreHp <= 0) {
+        this.coreHp = 0;
+        this.phase = 'DYING';
+        this.dyingTicks = 0;
+        projectiles.clearEnemyBullets();
+        for (const e of enemies.enemies) {
+          if (e.alive && e.id.startsWith('boss-sniper-')) {
+            e.alive = false;
+            particles.spawnExplosion(e.x, e.y - 12, 'small');
+          }
+        }
+        particles.spawnExplosion(this.coreX, this.coreY, 'large');
+        particles.spawnScorePopup(this.coreX - 10, this.coreY - 20, 5000);
+        audio.onExplode('large');
+        camera.shake(6.0, 0.4);
+        onScore(5000);
+        onCoreDestroyed();
+      }
+    }
   }
 
   private rand(): number {
@@ -175,6 +239,24 @@ export class BossFortress {
         enemies.spawnParapetSniper(3660, 72, this.sniperSeq);
         this.sniperRespawnTicks = Math.max(120, 210 - (loopNumber - 1) * 28);
       }
+    }
+
+    // Periodic Fortress Missile Barrage (smoky rockets arching across arena)
+    this.missileBarrageCooldown -= 1;
+    if (this.missileBarrageCooldown <= 0) {
+      this.missileBarrageCooldown = Math.max(95, Math.round(165 / speedScale));
+      for (let i = 0; i < 2; i++) {
+        projectiles.spawnEnemyBullet(
+          'ROCKET',
+          3642,
+          82 + i * 18,
+          (-105 - i * 28) * speedScale,
+          -20 + i * 24,
+          48,
+          4,
+        );
+      }
+      particles.spawnTrailPuff(3642, 92, '#ffffff', 5);
     }
 
     // 1. Twin Rotating Plasma Cannons
