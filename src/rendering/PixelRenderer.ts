@@ -336,8 +336,12 @@ export class PixelRenderer {
     // 17. Storm rain / lightning & 1.25x Foreground Parallax Depth Layer
     data.weather.renderWeatherAndForeground(ctx, camera, stageId, vfxQuality, tickCount);
 
-    // Subtle crimson edge-pulse warning when down to 1 life!
-    if (player.lives === 1 && data.gameState === 'PLAYING' && Math.floor(tickCount / 14) % 2 === 0) {
+    // Subtle crimson edge-pulse warning when critically low on HP or down to 1 life!
+    if (
+      (player.lives === 1 || player.hp <= 1) &&
+      data.gameState === 'PLAYING' &&
+      Math.floor(tickCount / 14) % 2 === 0
+    ) {
       ctx.strokeStyle = 'rgba(255, 24, 24, 0.55)';
       ctx.lineWidth = 4;
       ctx.strokeRect(2, 2, vw - 4, VIRTUAL_HEIGHT - 4);
@@ -580,11 +584,11 @@ export class PixelRenderer {
     const vw = data.camera.width;
     const slotCount = Math.max(5, data.player.lives);
 
-    // Compact brushed gunmetal backdrop behind top-right medals + stats
-    ctx.fillStyle = 'rgba(10, 14, 22, 0.72)';
-    ctx.fillRect(vw - 116, 2, 114, 48);
-    ctx.strokeStyle = 'rgba(140, 158, 188, 0.55)';
-    ctx.strokeRect(vw - 115.5, 2.5, 113, 47);
+    // Compact brushed gunmetal backdrop behind top-right medals + stats + HP bar
+    ctx.fillStyle = 'rgba(10, 14, 22, 0.78)';
+    ctx.fillRect(vw - 116, 2, 114, 54);
+    ctx.strokeStyle = data.player.isRecovering ? 'rgba(88, 255, 160, 0.85)' : 'rgba(140, 158, 188, 0.55)';
+    ctx.strokeRect(vw - 115.5, 2.5, 113, 53);
 
     // Animated reactive Commando Tactical Portrait
     this.drawPortrait(ctx, vw - 113, 5, data.portraitMood, data.tickCount);
@@ -620,6 +624,34 @@ export class PixelRenderer {
     const det = data.ordnance.hasPlantedC4 ? ' DET!' : `x${data.ordnance.count}`;
     ctx.fillStyle = data.ordnance.hasPlantedC4 ? '#ff3838' : '#ffaa38';
     ctx.fillText(`${oLabel}${det}  JP:${Math.round(data.jetpack.fuelRatio * 100)}%`, vw - 6, 39);
+
+    // Crisp 5-pip Tactical Health Bar (pulses bright green/cyan when regenerating!)
+    const hpX = vw - 113;
+    const hpY = 48;
+    const pipW = 19;
+    const pipGap = 3;
+    const hpColor = data.player.isRecovering
+      ? Math.floor(data.tickCount / 6) % 2 === 0
+        ? '#58ff98'
+        : '#38e8ff'
+      : data.player.hp <= 1
+        ? Math.floor(data.tickCount / 6) % 2 === 0
+          ? '#ff2828'
+          : '#ff8838'
+        : data.player.hp <= 2
+          ? '#ffaa28'
+          : '#48e868';
+    for (let i = 0; i < data.player.maxHp; i++) {
+      ctx.fillStyle = '#0c1018';
+      ctx.fillRect(hpX + i * (pipW + pipGap), hpY, pipW, 5);
+      if (i < data.player.hp) {
+        ctx.fillStyle = hpColor;
+        ctx.fillRect(hpX + i * (pipW + pipGap) + 1, hpY + 1, pipW - 2, 3);
+      } else {
+        ctx.fillStyle = '#283040';
+        ctx.fillRect(hpX + i * (pipW + pipGap) + 1, hpY + 1, pipW - 2, 3);
+      }
+    }
     ctx.textAlign = 'left';
 
     if (!data.debugMode) return;

@@ -207,9 +207,9 @@ export class EnemySystem {
     for (let i = 0; i < level.enemySpawns.length; i++) {
       const marker = level.enemySpawns[i]!;
       if (marker.type === 'BOSS_CORE') continue;
-      // Upgrade select spawns into Tactical Riflemen & Heavy Shield Troopers for rich Contra firefights
+      // Keep most running soldiers as fast 1-shot RUNNER / RIFLEMAN troops; HEAVY shields are rare mini-threats
       const kind: EnemyKind =
-        marker.type === 'RUNNER' && i % 4 === 2
+        marker.type === 'RUNNER' && i % 7 === 4
           ? 'HEAVY'
           : marker.type === 'RUNNER' && i % 3 === 1
             ? 'RIFLEMAN'
@@ -226,10 +226,10 @@ export class EnemySystem {
         hp:
           kind === 'HEAVY'
             ? 8 + hpBonus
-            : kind === 'RUNNER'
+            : kind === 'RUNNER' || kind === 'RIFLEMAN'
               ? 1
-              : kind === 'RIFLEMAN' || kind === 'SNIPER'
-                ? 2 + Math.floor(hpBonus / 2)
+              : kind === 'SNIPER'
+                ? 1 + Math.floor(hpBonus / 2)
                 : kind === 'TURRET'
                   ? 5 + hpBonus
                   : 6 + hpBonus,
@@ -292,7 +292,7 @@ export class EnemySystem {
       vx: -62,
       vy: 0,
       facing: -1,
-      hp: kind === 'HEAVY' ? 8 : kind === 'RIFLEMAN' ? 2 : 1,
+      hp: kind === 'HEAVY' ? 8 : 1,
       alive: true,
       activated: true,
       spawnGraceTicks: 16,
@@ -508,7 +508,7 @@ export class EnemySystem {
       vx: -62,
       vy: 0,
       facing: -1,
-      hp: isRifleman ? 2 : 1,
+      hp: 1,
       alive: true,
       activated: true,
       spawnGraceTicks: 20,

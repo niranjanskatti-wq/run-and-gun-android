@@ -628,10 +628,10 @@ function bootstrap(): void {
             },
           );
 
-          const handlePlayerHit = (): void => {
+          const handlePlayerHit = (damage = 1): void => {
             if (arsenal.barrierTicks > 0 || player.isInvincible || boss.phase === 'DYING' || ironTitan.phase === 'DYING') return;
             setMood('GRIT', 55);
-            const hitResult = player.takeEnemyHit(playableLevel, camera, audio);
+            const hitResult = player.takeEnemyHit(playableLevel, camera, audio, damage);
             if (hitResult === 'CONTINUE') {
               arsenal.resetOnDeath();
               diedDuringStage = true;
@@ -820,11 +820,13 @@ function bootstrap(): void {
                   particles.spawnArmorSpark(b.x, b.y);
                 } else if (!player.isInvincible) {
                   b.active = false;
-                  if (b.kind === 'BOMB' || b.kind === 'ROCKET' || b.kind === 'TANK_SHELL' || b.kind === 'SILO_MISSILE') {
+                  const isHeavy =
+                    b.kind === 'BOMB' || b.kind === 'ROCKET' || b.kind === 'TANK_SHELL' || b.kind === 'SILO_MISSILE';
+                  if (isHeavy) {
                     particles.spawnExplosion(b.x, b.y, 'medium');
                     audio.onExplode('medium');
                   }
-                  handlePlayerHit();
+                  handlePlayerHit(isHeavy ? 2 : 1);
                   break;
                 }
               } else if ((b.kind === 'BOMB' || b.kind === 'TANK_SHELL' || b.kind === 'SILO_MISSILE' || b.kind === 'ENEMY_GRENADE') && b.y >= 190) {

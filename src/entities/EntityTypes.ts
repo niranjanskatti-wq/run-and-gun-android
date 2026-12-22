@@ -62,6 +62,9 @@ export interface PlayerDebugSnapshot {
   inWater: boolean;
   submergedDucking: boolean;
   lives: number;
+  hp: number;
+  maxHp: number;
+  isRecovering: boolean;
   invincibleTicks: number;
   visible: boolean;
   dropThroughTicks: number;

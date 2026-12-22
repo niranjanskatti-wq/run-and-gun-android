@@ -39,6 +39,10 @@ export class Player {
   private waterReentryLockTicks = 0;
 
   private lives: number = PLAYER_CONFIG.startingLives;
+  private readonly maxHp = 5;
+  private hp = 5;
+  private regenDelayTicks = 0; // 2.5s (150 ticks) quiet window before health recovers
+  private regenStepTicks = 0;  // +1 HP every 1.0s (60 ticks) once recovering
   private invincibleTicks = 0;
   private jumpBufferTicks = 0;
   private dropThroughTicks = 0;
@@ -70,6 +74,9 @@ export class Player {
     this.waterReentryLockTicks = 0;
 
     this.lives = PLAYER_CONFIG.startingLives;
+    this.hp = this.maxHp;
+    this.regenDelayTicks = 0;
+    this.regenStepTicks = 0;
     this.invincibleTicks = 0;
     this.jumpBufferTicks = 0;
     this.dropThroughTicks = 0;
@@ -97,6 +104,18 @@ export class Player {
 
   get currentLives(): number {
     return this.lives;
+  }
+
+  get currentHp(): number {
+    return this.hp;
+  }
+
+  get currentMaxHp(): number {
+    return this.maxHp;
+  }
+
+  get isRecovering(): boolean {
+    return this.hp < this.maxHp && this.regenDelayTicks === 0 && this.state !== 'RESPAWNING';
   }
 
   grantExtraLife(): void {
@@ -129,11 +148,33 @@ export class Player {
 
   /**
    * Called by enemy bullet or contact collisions. Respects invincibility frames.
+   * Player absorbs several shots before losing a life; health recovers after 2.5s out of danger.
    */
-  takeEnemyHit(level: LevelData, camera: Camera, audio: AudioHooks): 'CONTINUE' | 'GAME_OVER' | 'IGNORED' {
+  takeEnemyHit(
+    level: LevelData,
+    camera: Camera,
+    audio: AudioHooks,
+    damage = 1,
+  ): 'DAMAGED' | 'CONTINUE' | 'GAME_OVER' | 'IGNORED' {
     if (this.invincibleTicks > 0 || this.state === 'RESPAWNING' || this.victoryPose) {
       return 'IGNORED';
     }
+
+    const dmg = Math.max(1, Math.round(damage));
+    this.hp = Math.max(0, this.hp - dmg);
+    // Reset recovery timer whenever damaged
+    this.regenDelayTicks = 150;
+    this.regenStepTicks = 60;
+
+    if (this.hp > 0) {
+      // Survived the hit: brief grace i-frames + shake + armor thud feedback
+      this.invincibleTicks = 45; // 0.75s post-hit blink
+      camera.shake(2.6, 0.16);
+      audio.onHitArmor();
+      return 'DAMAGED';
+    }
+
+    // Health depleted -> lose 1 life & respawn with full HP
     this.lives = Math.max(0, this.lives - 1);
     camera.shake(4.5, 0.32);
     audio.onPlayerDeath();
@@ -160,6 +201,19 @@ export class Player {
     if (this.waterDuckCooldownTicks > 0) this.waterDuckCooldownTicks -= 1;
     if (this.fireCooldownTicks > 0) this.fireCooldownTicks -= 1;
     if (this.muzzleFlashTicks > 0) this.muzzleFlashTicks -= 1;
+
+    // Health recovery tick (wait 2.5s after last hit, then recover +1 HP every 1.0s)
+    if (this.state !== 'RESPAWNING' && this.hp > 0 && this.hp < this.maxHp) {
+      if (this.regenDelayTicks > 0) {
+        this.regenDelayTicks -= 1;
+      } else {
+        this.regenStepTicks -= 1;
+        if (this.regenStepTicks <= 0) {
+          this.hp = Math.min(this.maxHp, this.hp + 1);
+          this.regenStepTicks = 60;
+        }
+      }
+    }
 
     if (this.victoryPose) {
       this.state = 'IDLE';
@@ -243,6 +297,9 @@ export class Player {
       inWater: this.inWater,
       submergedDucking: this.submergedDucking,
       lives: this.lives,
+      hp: this.hp,
+      maxHp: this.maxHp,
+      isRecovering: this.isRecovering,
       invincibleTicks: this.invincibleTicks,
       visible,
       dropThroughTicks: this.dropThroughTicks,
@@ -619,6 +676,9 @@ export class Player {
     this.jumpBufferTicks = 0;
     this.dropThroughTicks = 0;
     this.muzzleFlashTicks = 0;
+    this.hp = this.maxHp;
+    this.regenDelayTicks = 0;
+    this.regenStepTicks = 60;
     this.respawnWaitTicks = PLAYER_CONFIG.abyssRespawnDelayFrames;
     this.respawnDropActive = false;
     this.respawnTarget = this.selectSafeRespawnPoint(level, camera);
