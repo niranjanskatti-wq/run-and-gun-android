@@ -1,5 +1,4 @@
 import type { Camera } from '../core/Camera';
-import { VIRTUAL_WIDTH } from '../core/Config';
 import { PALETTE } from '../rendering/Palette';
 
 type ParticleKind = 'EXPLOSION' | 'SMOKE' | 'SPARK' | 'SPLASH' | 'DEBRIS' | 'MUZZLE' | 'PILLAR';
@@ -41,6 +40,7 @@ export class ParticleSystem {
   private readonly particles: Particle[];
   private readonly popups: ScorePopup[];
   private seed = 0x517cc1b7;
+  onExplosion: ((x: number, y: number, size: 'small' | 'medium' | 'large') => void) | null = null;
 
   constructor() {
     this.particles = Array.from({ length: MAX_PARTICLES }, () => ({
@@ -169,6 +169,7 @@ export class ParticleSystem {
   }
 
   spawnExplosion(x: number, y: number, size: 'small' | 'medium' | 'large'): void {
+    this.onExplosion?.(x, y, size);
     const coreRadius = size === 'large' ? 16 : size === 'medium' ? 11 : 7;
     const smokeCount = size === 'large' ? 7 : size === 'medium' ? 4 : 2;
     const sparkCount = size === 'large' ? 10 : size === 'medium' ? 6 : 3;
@@ -314,7 +315,7 @@ export class ParticleSystem {
       if (!p.active) continue;
       const sx = camera.worldToScreenX(p.x);
       const sy = camera.worldToScreenY(p.y);
-      if (sx < -24 || sx > VIRTUAL_WIDTH + 24) continue;
+      if (sx < -24 || sx > camera.width + 24) continue;
 
       const t = p.age / p.maxAge;
 
@@ -334,6 +335,14 @@ export class ParticleSystem {
         } else {
           outerColor = PALETTE.mtnCharcoal;
           innerColor = PALETTE.logoRed;
+        }
+
+        // Expanding shockwave ring on early heavy explosions
+        if (p.kind === 'EXPLOSION' && p.size >= 11 && t < 0.55) {
+          const ringR = Math.round(p.size * (0.8 + t * 2.2));
+          ctx.strokeStyle = t < 0.25 ? '#ffffff' : 'rgba(255, 210, 90, 0.75)';
+          ctx.lineWidth = 1;
+          ctx.strokeRect(sx - ringR, sy - ringR, ringR * 2, ringR * 2);
         }
 
         // Crisp square-stepped retro fireball disc

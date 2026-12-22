@@ -1,6 +1,5 @@
 import type { AudioHooks } from '../audio/AudioHooks';
 import type { Camera } from '../core/Camera';
-import { VIRTUAL_WIDTH } from '../core/Config';
 import type { LevelData, OneWayLedge } from '../levels/LevelTypes';
 import { PALETTE } from '../rendering/Palette';
 import { bakeCanvas } from '../rendering/SpriteBaker';
@@ -169,7 +168,7 @@ export class BridgeSystem {
         if (seg.status === 'DESTROYED') continue;
         const sx = camera.worldToScreenX(seg.x);
         const sy = camera.worldToScreenY(seg.y);
-        if (sx + seg.w < 0 || sx > VIRTUAL_WIDTH) continue;
+        if (sx + seg.w < 0 || sx > camera.width) continue;
 
         if (seg.status === 'FUSING' && Math.floor(tickCount / 2) % 2 === 0) {
           // Flashing warning detonation frame before collapse

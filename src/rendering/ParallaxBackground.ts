@@ -1,5 +1,4 @@
-import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../core/Config';
-import { PALETTE } from './Palette';
+import { VIRTUAL_HEIGHT } from '../core/Config';
 import { bakeCanvas } from './SpriteBaker';
 
 interface StarPoint {
@@ -10,74 +9,173 @@ interface StarPoint {
 }
 
 /**
- * Multi-layer retro arcade parallax background matching the art bible:
- * - Layer 0 (0.05x): Pitch-black sky with twinkling cyan/white stars
- * - Layer 1 (0.20x): Jagged snow-capped white-and-charcoal mountain peaks
- * - Layer 2 (0.50x): Repeating tropical palm-tree treeline with rounded jungle bushes
+ * Next-gen 16-bit / Neo-Geo multi-layer atmospheric parallax background:
+ * - Midnight navy-to-indigo gradient sky + twinkling stars + crescent moon w/ soft halo
+ * - Faint distant amber warzone horizon glow + slow sweeping anti-aircraft searchlights
+ * - Non-repeating 480px mountain range (spires, mid ridges, shadow peaks) + blue-teal mist band
+ * - Two-layer tropical palm canopy (shadowed back layer + rich mid layer)
+ * Adapts seamlessly to any dynamic ultrawide viewport width (426..560px).
  */
 export class ParallaxBackground {
   private readonly stars: readonly StarPoint[];
+  private readonly moon: HTMLCanvasElement;
+  private readonly moonHalo: HTMLCanvasElement;
   private readonly mountainStrip: HTMLCanvasElement;
-  private readonly palmStrip: HTMLCanvasElement;
-  private readonly mountainStripWidth = 288;
-  private readonly palmStripWidth = 192;
+  private readonly palmBackStrip: HTMLCanvasElement;
+  private readonly palmFrontStrip: HTMLCanvasElement;
+
+  private readonly mountainStripWidth = 480;
+  private readonly palmBackWidth = 256;
+  private readonly palmFrontWidth = 256;
 
   constructor() {
-    this.stars = generateDeterministicStars(68, VIRTUAL_WIDTH, 185);
-    this.mountainStrip = bakeMountainStrip(this.mountainStripWidth, 64);
-    this.palmStrip = bakePalmTreelineStrip(this.palmStripWidth, 56);
+    this.stars = generateDeterministicStars(88, 560, 148);
+    this.moon = bakeCrescentMoon();
+    this.moonHalo = bakeMoonHalo();
+    this.mountainStrip = bakeMountainRange(this.mountainStripWidth, 74);
+    this.palmBackStrip = bakePalmLayer(this.palmBackWidth, 54, true);
+    this.palmFrontStrip = bakePalmLayer(this.palmFrontWidth, 58, false);
   }
 
-  /**
-   * Gameplay backdrop framed with mountains and palm canopy meeting the cliff top (~y=128).
-   */
-  drawGameplay(ctx: CanvasRenderingContext2D, cameraX: number, tickCount: number): void {
-    ctx.fillStyle = PALETTE.skyBlack;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  drawGameplay(
+    ctx: CanvasRenderingContext2D,
+    cameraX: number,
+    viewWidth: number,
+    tickCount: number,
+  ): void {
+    // 1. Deep midnight navy-to-indigo gradient sky
+    this.drawSkyGradient(ctx, viewWidth, VIRTUAL_HEIGHT);
 
-    // Layer 0 (0.05x): twinkling stars across upper sky
-    this.drawStars(ctx, cameraX * 0.05, tickCount, 118);
+    // 2. Twinkling starfield (0.04x)
+    this.drawStars(ctx, cameraX * 0.04, viewWidth, tickCount, 112);
 
-    // Layer 1 (0.20x): snow-capped mountain range
-    const mtnScroll = ((Math.floor(cameraX * 0.2) % this.mountainStripWidth) + this.mountainStripWidth) % this.mountainStripWidth;
-    for (let x = -mtnScroll; x < VIRTUAL_WIDTH; x += this.mountainStripWidth) {
-      ctx.drawImage(this.mountainStrip, x, 30);
+    // 3. Crescent moon + soft halo (0.03x)
+    const moonX = Math.round(viewWidth * 0.78 - (cameraX * 0.02) % 60);
+    ctx.drawImage(this.moonHalo, moonX - 24, -8);
+    ctx.drawImage(this.moon, moonX, 12);
+
+    // 4. Distant amber warzone glow + sweeping AA searchlights on far horizon
+    this.drawWarzoneHorizon(ctx, viewWidth, tickCount, 98);
+
+    // 5. Non-repeating multi-tone mountain range (0.18x)
+    const mtnScroll =
+      ((Math.floor(cameraX * 0.18) % this.mountainStripWidth) + this.mountainStripWidth) %
+      this.mountainStripWidth;
+    for (let x = -mtnScroll; x < viewWidth; x += this.mountainStripWidth) {
+      ctx.drawImage(this.mountainStrip, x, 28);
     }
 
-    // Layer 2 (0.50x): dense tropical palm-tree treeline behind the playable ridge
-    const palmScroll = ((Math.floor(cameraX * 0.5) % this.palmStripWidth) + this.palmStripWidth) % this.palmStripWidth;
-    for (let x = -palmScroll; x < VIRTUAL_WIDTH; x += this.palmStripWidth) {
-      ctx.drawImage(this.palmStrip, x, 80);
+    // 6. Translucent blue-teal atmospheric mist band separating mountains from jungle
+    this.drawMistBand(ctx, viewWidth, 76, 30);
+
+    // 7. Distant shadowed jungle palm layer (0.34x)
+    const backScroll =
+      ((Math.floor(cameraX * 0.34) % this.palmBackWidth) + this.palmBackWidth) %
+      this.palmBackWidth;
+    for (let x = -backScroll; x < viewWidth; x += this.palmBackWidth) {
+      ctx.drawImage(this.palmBackStrip, x, 72);
+    }
+
+    // 8. Rich mid-ground palm treeline & foliage with subtle frond sway (0.52x)
+    const sway = Math.round(Math.sin(tickCount * 0.035) * 1.1);
+    const frontScroll =
+      ((Math.floor(cameraX * 0.52) % this.palmFrontWidth) + this.palmFrontWidth) %
+      this.palmFrontWidth;
+    for (let x = -frontScroll; x < viewWidth; x += this.palmFrontWidth) {
+      ctx.drawImage(this.palmFrontStrip, x + sway, 76);
+    }
+
+    // Soft dark separation vignette right behind playable ridge so the hero pops sharply
+    ctx.fillStyle = 'rgba(4, 10, 18, 0.32)';
+    ctx.fillRect(0, 86, viewWidth, 34);
+  }
+
+  drawTitleBackdrop(ctx: CanvasRenderingContext2D, viewWidth: number, tickCount: number): void {
+    this.drawSkyGradient(ctx, viewWidth, VIRTUAL_HEIGHT);
+    this.drawStars(ctx, 0, viewWidth, tickCount, 175);
+
+    ctx.drawImage(this.moonHalo, viewWidth - 110, 0);
+    ctx.drawImage(this.moon, viewWidth - 86, 20);
+    this.drawWarzoneHorizon(ctx, viewWidth, tickCount, 172);
+
+    for (let x = -20; x < viewWidth; x += this.mountainStripWidth) {
+      ctx.drawImage(this.mountainStrip, x, 124);
+    }
+    this.drawMistBand(ctx, viewWidth, 168, 28);
+    for (let x = 0; x < viewWidth; x += this.palmFrontWidth) {
+      ctx.drawImage(this.palmFrontStrip, x, 186);
+    }
+    ctx.fillStyle = '#041c0a';
+    ctx.fillRect(0, 236, viewWidth, 4);
+  }
+
+  private drawSkyGradient(ctx: CanvasRenderingContext2D, width: number, height: number): void {
+    const bands: readonly [number, number, string][] = [
+      [0, 24, '#030611'],
+      [24, 24, '#050b1c'],
+      [48, 26, '#08122b'],
+      [74, 26, '#0c1a3a'],
+      [100, 28, '#122248'],
+      [128, height - 128, '#0b162e'],
+    ];
+    for (const [y, h, color] of bands) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, y, width, h);
     }
   }
 
-  /**
-   * Title Screen backdrop matching the reference composition:
-   * stars overhead, continuous row of snow-capped peaks lower down, palm canopy along bottom border.
-   */
-  drawTitleBackdrop(ctx: CanvasRenderingContext2D, tickCount: number): void {
-    ctx.fillStyle = PALETTE.skyBlack;
-    ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+  private drawWarzoneHorizon(
+    ctx: CanvasRenderingContext2D,
+    viewWidth: number,
+    tickCount: number,
+    horizonY: number,
+  ): void {
+    // Distant subtle pulsing amber warzone fire glow along far horizon
+    const pulse = 0.08 + 0.05 * Math.sin(tickCount * 0.03);
+    ctx.fillStyle = `rgba(255, 118, 28, ${pulse.toFixed(3)})`;
+    ctx.fillRect(0, horizonY - 26, viewWidth, 26);
+    ctx.fillStyle = `rgba(255, 180, 68, ${(pulse * 0.65).toFixed(3)})`;
+    ctx.fillRect(0, horizonY - 12, viewWidth, 12);
 
-    // Stars filling the full night sky above the mountain range
-    this.drawStars(ctx, 0, tickCount, 178);
-
-    // Snow-capped mountain range anchored cleanly across lower third
-    for (let x = -18; x < VIRTUAL_WIDTH; x += this.mountainStripWidth) {
-      ctx.drawImage(this.mountainStrip, x, 134);
+    // Two slow sweeping anti-aircraft searchlights
+    const beams: readonly [number, number, number][] = [
+      [viewWidth * 0.24, 0.0085, 0.4],
+      [viewWidth * 0.68, -0.0068, 1.9],
+    ];
+    for (const [bx, speed, phase] of beams) {
+      const angle = -Math.PI / 2 + Math.sin(tickCount * speed + phase) * 0.58;
+      const tipX = bx + Math.cos(angle) * 140;
+      const tipY = horizonY + Math.sin(angle) * 140;
+      ctx.fillStyle = 'rgba(180, 232, 255, 0.075)';
+      ctx.beginPath();
+      ctx.moveTo(bx - 2, horizonY);
+      ctx.lineTo(tipX - 18, tipY);
+      ctx.lineTo(tipX + 18, tipY);
+      ctx.lineTo(bx + 2, horizonY);
+      ctx.closePath();
+      ctx.fill();
     }
+  }
 
-    // Lush green palm canopy cropping the bottom border
-    for (let x = 0; x < VIRTUAL_WIDTH; x += this.palmStripWidth) {
-      ctx.drawImage(this.palmStrip, x, 190);
+  private drawMistBand(
+    ctx: CanvasRenderingContext2D,
+    viewWidth: number,
+    topY: number,
+    height: number,
+  ): void {
+    const slices = 5;
+    const sh = Math.ceil(height / slices);
+    for (let i = 0; i < slices; i++) {
+      const alpha = (i + 1) / slices * 0.22;
+      ctx.fillStyle = `rgba(62, 134, 168, ${alpha.toFixed(3)})`;
+      ctx.fillRect(0, topY + i * sh, viewWidth, sh);
     }
-    ctx.fillStyle = PALETTE.palmDeep;
-    ctx.fillRect(0, 236, VIRTUAL_WIDTH, 4);
   }
 
   private drawStars(
     ctx: CanvasRenderingContext2D,
     scrollX: number,
+    viewWidth: number,
     tickCount: number,
     maxY: number,
   ): void {
@@ -86,28 +184,25 @@ export class ParallaxBackground {
       if (star.y > maxY) continue;
       const twinkleCycle = (tickCount + star.phase) % 140;
       if (twinkleCycle < 5) continue;
-
-      const sx = (((star.x - offset) % VIRTUAL_WIDTH) + VIRTUAL_WIDTH) % VIRTUAL_WIDTH;
-      ctx.fillStyle = twinkleCycle < 14 ? PALETTE.starDim : star.color;
+      const sx = (((star.x - offset) % viewWidth) + viewWidth) % viewWidth;
+      ctx.fillStyle = twinkleCycle < 14 ? '#406080' : star.color;
       ctx.fillRect(sx, star.y, 1, 1);
     }
   }
 }
 
-function generateDeterministicStars(count: number, width: number, maxY: number): StarPoint[] {
+function generateDeterministicStars(count: number, maxW: number, maxY: number): StarPoint[] {
   const stars: StarPoint[] = [];
   let seed = 0x1a2b3c4d;
   const next = (): number => {
     seed = (seed * 1664525 + 1013904223) >>> 0;
     return seed / 0xffffffff;
   };
-
   for (let i = 0; i < count; i++) {
     const r = next();
-    const color =
-      r < 0.5 ? PALETTE.starCyan : r < 0.8 ? PALETTE.starWhite : PALETTE.starDim;
+    const color = r < 0.45 ? '#88eeff' : r < 0.8 ? '#f4faff' : '#5882a8';
     stars.push({
-      x: Math.floor(next() * width),
+      x: Math.floor(next() * maxW),
       y: Math.floor(next() * maxY) + 3,
       phase: Math.floor(next() * 140),
       color,
@@ -116,175 +211,210 @@ function generateDeterministicStars(count: number, width: number, maxY: number):
   return stars;
 }
 
-function drawJaggedPeak(
-  ctx: CanvasRenderingContext2D,
-  centerX: number,
-  baseY: number,
-  halfWidth: number,
-  height: number,
-): void {
-  for (let row = 0; row < height; row++) {
-    const y = baseY - height + row;
-    const progress = row / height;
-    const ridgeNoise = ((row * 13 + centerX * 7) % 5) - 2;
-    const span = Math.max(1, Math.round(halfWidth * Math.pow(progress, 0.92) + ridgeNoise * 0.45));
-
-    const leftX = centerX - span;
-    const rightX = centerX + span;
-
-    for (let x = leftX; x <= rightX; x++) {
-      const relX = (x - centerX) / Math.max(1, span);
-      const hash = ((x * 37 + y * 91) & 15) / 15;
-
-      // Upper summit snow cap with crisp 8-bit checkerboard/stipple melt into charcoal base
-      const snowBoundary = 0.52 - Math.abs(relX) * 0.14 + (hash - 0.5) * 0.18;
-      if (progress < snowBoundary) {
-        if (relX < -0.18 || (relX < 0.08 && hash < 0.6)) {
-          ctx.fillStyle = PALETTE.mtnWhite;
-        } else if (relX < 0.35) {
-          ctx.fillStyle = hash < 0.5 ? PALETTE.mtnSilver : PALETTE.mtnWhite;
-        } else {
-          ctx.fillStyle = hash < 0.5 ? PALETTE.mtnSlate : PALETTE.mtnSilver;
-        }
-        ctx.fillRect(x, y, 1, 1);
-      } else if (progress < 0.84) {
-        const slopeFade = (progress - snowBoundary) / Math.max(0.01, 0.84 - snowBoundary);
-        if (slopeFade < hash) {
-          ctx.fillStyle = relX < 0 ? PALETTE.mtnSilver : PALETTE.mtnSlate;
-          ctx.fillRect(x, y, 1, 1);
-        } else if (hash > 0.38) {
-          ctx.fillStyle = PALETTE.mtnCharcoal;
-          ctx.fillRect(x, y, 1, 1);
-        }
-      } else {
-        // Dotted fade into deep night black at base
-        if (hash > 0.68 + (progress - 0.84) * 1.6) {
-          ctx.fillStyle = PALETTE.mtnCharcoal;
-          ctx.fillRect(x, y, 1, 1);
-        }
-      }
-    }
-  }
+function bakeMoonHalo(): HTMLCanvasElement {
+  return bakeCanvas(76, 76, (ctx) => {
+    const grad = ctx.createRadialGradient(38, 38, 6, 38, 38, 38);
+    grad.addColorStop(0, 'rgba(200, 232, 255, 0.34)');
+    grad.addColorStop(0.45, 'rgba(88, 152, 224, 0.14)');
+    grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 76, 76);
+  });
 }
 
-function bakeMountainStrip(width: number, height: number): HTMLCanvasElement {
-  return bakeCanvas(width, height, (ctx) => {
-    const peaks: readonly [number, number, number][] = [
-      [0, 26, 46],
-      [48, 28, 54],
-      [96, 24, 42],
-      [144, 30, 56],
-      [192, 26, 48],
-      [240, 28, 52],
-      [288, 26, 46],
-    ];
-    for (const [cx, halfW, h] of peaks) {
-      drawJaggedPeak(ctx, cx, height, halfW, h);
+function bakeCrescentMoon(): HTMLCanvasElement {
+  return bakeCanvas(28, 28, (ctx) => {
+    for (let y = 0; y < 28; y++) {
+      for (let x = 0; x < 28; x++) {
+        const dMain = Math.hypot(x - 14, y - 14);
+        const dCut = Math.hypot(x - 19, y - 12);
+        if (dMain > 10.5) continue;
+        if (dCut < 8.4) continue;
+        if (dMain > 9.3) ctx.fillStyle = '#a8cce8';
+        else if (x < 10 && y < 14) ctx.fillStyle = '#ffffff';
+        else ctx.fillStyle = '#dceeff';
+        ctx.fillRect(x, y, 1, 1);
+      }
     }
   });
 }
 
-function drawPalmTree(ctx: CanvasRenderingContext2D, baseX: number, baseY: number, height: number, lean: number): void {
-  const crownX = baseX + lean;
-  const crownY = baseY - height;
+function drawVariedPeak(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  baseY: number,
+  halfW: number,
+  height: number,
+  distant: boolean,
+): void {
+  for (let row = 0; row < height; row++) {
+    const y = baseY - height + row;
+    const p = row / height;
+    const jag = Math.round(Math.sin(row * 0.45 + cx * 0.13) * 1.4);
+    const span = Math.max(1, Math.round(halfW * Math.pow(p, 0.88) + jag));
 
-  // Curved segmented bark trunk
-  for (let i = 0; i < height; i++) {
-    const t = i / height;
-    const tx = Math.round(baseX + lean * t * t);
-    const ty = baseY - i;
-    ctx.fillStyle = PALETTE.trunkDark;
-    ctx.fillRect(tx - 2, ty, 4, 1);
-    ctx.fillStyle = i % 3 === 0 ? PALETTE.trunkLight : PALETTE.trunkMid;
-    ctx.fillRect(tx - 1, ty, 2, 1);
-  }
-
-  // Radiating layered palm fronds
-  const fronds: readonly [number, number, number, number][] = [
-    [-16, -2, -12, 8],
-    [-12, -8, -14, 1],
-    [-6, -12, -9, -4],
-    [0, -13, 0, -4],
-    [6, -12, 9, -4],
-    [12, -8, 14, 1],
-    [16, -2, 12, 8],
-    [-10, 4, -8, 10],
-    [10, 4, 8, 10],
-  ];
-
-  for (const [dx, dy, midX, midY] of fronds) {
-    const steps = 12;
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const omt = 1 - t;
-      const fx = Math.round(crownX + 2 * omt * t * midX + t * t * dx);
-      const fy = Math.round(crownY + 2 * omt * t * midY + t * t * dy);
-      ctx.fillStyle = PALETTE.palmDeep;
-      ctx.fillRect(fx - 1, fy + 1, 3, 2);
-      ctx.fillStyle = s < 4 ? PALETTE.palmLight : s < 8 ? PALETTE.palmBright : PALETTE.palmMid;
-      ctx.fillRect(fx - 1, fy, 2, 2);
-      if (s < 3) {
-        ctx.fillStyle = PALETTE.palmLight;
-        ctx.fillRect(fx, fy - 1, 1, 1);
+    for (let x = cx - span; x <= cx + span; x++) {
+      const rel = (x - cx) / Math.max(1, span);
+      const hash = ((x * 37 + y * 91) & 15) / 15;
+      if (distant) {
+        ctx.fillStyle = rel < -0.1 ? '#263a5c' : '#182640';
+        if (p < 0.32 && hash > 0.35) ctx.fillStyle = '#3a5478';
+        ctx.fillRect(x, y, 1, 1);
+        continue;
       }
-    }
-  }
-}
 
-function drawBushCluster(ctx: CanvasRenderingContext2D, cx: number, cy: number, rx: number, ry: number): void {
-  for (let y = cy - ry; y <= cy + ry; y++) {
-    for (let x = cx - rx; x <= cx + rx; x++) {
-      const dx = (x - cx) / rx;
-      const dy = (y - cy) / ry;
-      const d = dx * dx + dy * dy;
-      if (d > 1.0) continue;
-      if (dy > 0.35 || d > 0.85) {
-        ctx.fillStyle = PALETTE.palmDeep;
-      } else if (dy > -0.1) {
-        ctx.fillStyle = PALETTE.palmDark;
-      } else if (dy > -0.55) {
-        ctx.fillStyle = PALETTE.palmMid;
+      const snowLine = 0.48 - Math.abs(rel) * 0.18 + (hash - 0.5) * 0.16;
+      if (p < snowLine) {
+        ctx.fillStyle = rel < -0.15 ? '#f8fcff' : rel < 0.25 ? '#c4d8ec' : '#7a98b8';
+      } else if (p < 0.82) {
+        ctx.fillStyle = rel < -0.1 ? '#3c5474' : '#202e46';
+        if (hash > 0.72 && rel < 0.1) ctx.fillStyle = '#607a9c';
       } else {
-        ctx.fillStyle = PALETTE.palmBright;
+        ctx.fillStyle = hash > 0.5 ? '#162238' : '#10182a';
       }
       ctx.fillRect(x, y, 1, 1);
     }
   }
 }
 
-function bakePalmTreelineStrip(width: number, height: number): HTMLCanvasElement {
+function bakeMountainRange(width: number, height: number): HTMLCanvasElement {
   return bakeCanvas(width, height, (ctx) => {
-    // Dense dark canopy mass behind individual palms
-    ctx.fillStyle = PALETTE.palmDeep;
-    ctx.fillRect(0, 26, width, height - 26);
-
-    // Background row of rounded tree crowns
-    for (let x = 0; x < width + 24; x += 24) {
-      drawBushCluster(ctx, x, 28, 15, 13);
-    }
-
-    // Distinct tropical palms repeating seamlessly across strip width
-    const palms: readonly [number, number, number][] = [
-      [14, 42, -3],
-      [42, 46, 3],
-      [70, 40, -2],
-      [98, 45, 2],
-      [126, 43, -3],
-      [154, 47, 2],
-      [182, 41, -1],
+    // Back distant shadowed ridges (no repeat feel across 480px)
+    const farPeaks: readonly [number, number, number][] = [
+      [34, 48, 38],
+      [118, 56, 44],
+      [208, 44, 34],
+      [298, 58, 46],
+      [388, 52, 42],
+      [458, 44, 36],
     ];
+    for (const [cx, hw, h] of farPeaks) drawVariedPeak(ctx, cx, height, hw, h, true);
+
+    // Foreground snow-capped jagged spires & ridges wrapping seamlessly at 0/480
+    const nearPeaks: readonly [number, number, number][] = [
+      [0, 34, 52],
+      [68, 42, 64],
+      [134, 30, 44],
+      [196, 46, 68],
+      [268, 36, 52],
+      [336, 44, 62],
+      [414, 38, 54],
+      [480, 34, 52],
+    ];
+    for (const [cx, hw, h] of nearPeaks) drawVariedPeak(ctx, cx, height, hw, h, false);
+  });
+}
+
+function drawDetailedPalm(
+  ctx: CanvasRenderingContext2D,
+  baseX: number,
+  baseY: number,
+  height: number,
+  lean: number,
+  darkLayer: boolean,
+): void {
+  const crownX = baseX + lean;
+  const crownY = baseY - height;
+
+  for (let i = 0; i < height; i++) {
+    const t = i / height;
+    const tx = Math.round(baseX + lean * t * t);
+    const ty = baseY - i;
+    ctx.fillStyle = darkLayer ? '#0c1814' : '#2c1608';
+    ctx.fillRect(tx - 2, ty, 5, 1);
+    ctx.fillStyle = darkLayer ? '#18281c' : i % 3 === 0 ? '#6e3a16' : '#4a240c';
+    ctx.fillRect(tx - 1, ty, 3, 1);
+  }
+
+  const fronds: readonly [number, number, number, number][] = [
+    [-19, 1, -13, 10],
+    [-16, -7, -15, 2],
+    [-9, -13, -10, -4],
+    [0, -14, 0, -5],
+    [9, -13, 10, -4],
+    [16, -7, 15, 2],
+    [19, 1, 13, 10],
+    [-12, 6, -9, 12],
+    [12, 6, 9, 12],
+  ];
+
+  for (const [dx, dy, midX, midY] of fronds) {
+    for (let s = 0; s <= 12; s++) {
+      const t = s / 12;
+      const omt = 1 - t;
+      const fx = Math.round(crownX + 2 * omt * t * midX + t * t * dx);
+      const fy = Math.round(crownY + 2 * omt * t * midY + t * t * dy);
+      ctx.fillStyle = darkLayer ? '#071c12' : '#042a0a';
+      ctx.fillRect(fx - 1, fy + 1, 3, 2);
+      ctx.fillStyle = darkLayer
+        ? s < 5
+          ? '#16442a'
+          : '#0e301e'
+        : s < 4
+          ? '#409e2a'
+          : s < 8
+            ? '#1e6e1c'
+            : '#0c4814';
+      ctx.fillRect(fx - 1, fy, 2, 2);
+    }
+  }
+}
+
+function drawFoliageMound(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  rx: number,
+  ry: number,
+  darkLayer: boolean,
+): void {
+  for (let y = cy - ry; y <= cy + ry; y++) {
+    for (let x = cx - rx; x <= cx + rx; x++) {
+      const dx = (x - cx) / rx;
+      const dy = (y - cy) / ry;
+      const d = dx * dx + dy * dy;
+      if (d > 1) continue;
+      if (darkLayer) {
+        ctx.fillStyle = dy > 0.25 ? '#061812' : dy > -0.25 ? '#0c281c' : '#163c28';
+      } else {
+        ctx.fillStyle =
+          dy > 0.35 || d > 0.85 ? '#04220a' : dy > -0.05 ? '#0a3e12' : dy > -0.45 ? '#16641a' : '#2a8e24';
+      }
+      ctx.fillRect(x, y, 1, 1);
+    }
+  }
+}
+
+function bakePalmLayer(width: number, height: number, darkLayer: boolean): HTMLCanvasElement {
+  return bakeCanvas(width, height, (ctx) => {
+    ctx.fillStyle = darkLayer ? '#071812' : '#041c0a';
+    ctx.fillRect(0, 28, width, height - 28);
+
+    for (let x = 0; x < width + 28; x += 28) {
+      drawFoliageMound(ctx, x, darkLayer ? 29 : 31, 18, 13, darkLayer);
+    }
+
+    const palms: readonly [number, number, number][] = darkLayer
+      ? [
+          [18, 40, -4],
+          [66, 46, 3],
+          [116, 42, -2],
+          [170, 48, 4],
+          [222, 41, -3],
+        ]
+      : [
+          [28, 44, 3],
+          [78, 39, -3],
+          [128, 46, 2],
+          [182, 41, -4],
+          [232, 45, 2],
+        ];
     for (const [px, h, lean] of palms) {
-      drawPalmTree(ctx, px, height - 2, h, lean);
+      drawDetailedPalm(ctx, px, height - 2, h, lean, darkLayer);
     }
 
-    // Lower rounded jungle bushes along bottom horizon
-    for (let x = 4; x < width + 16; x += 18) {
-      drawBushCluster(ctx, x, height - 7, 11, 9);
-      drawBushCluster(ctx, x + 9, height - 5, 9, 7);
+    for (let x = 6; x < width + 20; x += 20) {
+      drawFoliageMound(ctx, x, height - 7, 13, 9, darkLayer);
     }
-
-    // Crisp dark undergrowth base band
-    ctx.fillStyle = PALETTE.palmDeep;
-    ctx.fillRect(0, height - 3, width, 3);
   });
 }

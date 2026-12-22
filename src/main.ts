@@ -17,6 +17,7 @@ import { rectsOverlap } from './entities/EntityTypes';
 import { Player } from './entities/Player';
 import { PlayerArsenal, WeaponEntitiesSystem } from './entities/Weapons';
 import { STAGE_1_JUNGLE } from './levels/Stage1Jungle';
+import { LightingVFX } from './rendering/LightingVFX';
 import { PixelRenderer, type BossClearChoice } from './rendering/PixelRenderer';
 import { ParticleSystem } from './systems/ParticleSystem';
 import { ProjectileSystem } from './systems/ProjectileSystem';
@@ -58,12 +59,23 @@ function bootstrap(): void {
 
   // Phase 3 combat systems
   const particles = new ParticleSystem();
+  const lighting = new LightingVFX();
   const projectiles = new ProjectileSystem();
   const arsenal = new PlayerArsenal();
   const weaponEntities = new WeaponEntitiesSystem();
   const enemies = new EnemySystem();
   const bridges = new BridgeSystem();
   const boss = new BossFortress();
+
+  camera.setViewportWidth(renderer.virtualWidth);
+  particles.onExplosion = (x, y, size) => {
+    const radius = size === 'large' ? 42 : size === 'medium' ? 28 : 18;
+    const duration = size === 'large' ? 22 : size === 'medium' ? 16 : 11;
+    lighting.spawnGlow(x, y, radius, size === 'large' ? 'RED' : 'WARM', duration);
+    if (size !== 'small') {
+      lighting.stampScorch(x, y + 4, size === 'large' ? 10 : 7);
+    }
+  };
 
   let coarsePointerDetected =
     typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
@@ -119,6 +131,7 @@ function bootstrap(): void {
     player.reset(baseLevel.playerSpawn);
     arsenal.resetFull();
     particles.reset();
+    lighting.reset();
     projectiles.reset();
     weaponEntities.reset(baseLevel);
     enemies.reset(baseLevel, loopNumber);
@@ -269,6 +282,7 @@ function bootstrap(): void {
   const loop = new GameLoop({
     fixedUpdate: (fixedDt, tickCount) => {
       fsm.tick();
+      camera.setViewportWidth(renderer.virtualWidth);
       if (titleFlashAlpha > 0) {
         titleFlashAlpha = Math.max(0, titleFlashAlpha - fixedDt * 2.8);
       }
@@ -278,6 +292,7 @@ function bootstrap(): void {
 
       switch (fsm.state) {
         case 'TITLE': {
+          lighting.update(fixedDt, baseLevel, camera.width);
           if (!hud.isStarModalOpen && snapshot.confirmPressed) {
             const startLoop = settings.difficulty === 'HARD' ? 2 : 1;
             resetStage(startLoop, false);
@@ -288,6 +303,7 @@ function bootstrap(): void {
           break;
         }
         case 'STAGE_INTRO': {
+          lighting.update(fixedDt, baseLevel, camera.width);
           if (
             fsm.elapsedTicks >= STATE_TIMING.stageIntroFrames ||
             (fsm.elapsedTicks > 18 && snapshot.confirmPressed)
@@ -323,7 +339,7 @@ function bootstrap(): void {
 
           arsenal.tick();
           if (pSnap.state !== 'RESPAWNING' && !player.isVictoryPose) {
-            arsenal.tryFire(
+            const fired = arsenal.tryFire(
               pSnap.aimOriginX,
               pSnap.aimOriginY,
               pSnap.aimDir,
@@ -333,6 +349,12 @@ function bootstrap(): void {
               particles,
               audio,
             );
+            if (fired) {
+              lighting.spawnShellCasing(pSnap.aimOriginX, pSnap.aimOriginY, pSnap.facing);
+              const bloomKind =
+                arsenal.equipped === 'L' ? 'CYAN' : arsenal.equipped === 'S' ? 'RED' : 'WARM';
+              lighting.spawnGlow(pSnap.aimOriginX, pSnap.aimOriginY, 22, bloomKind, 5);
+            }
           }
 
           camera.update(player.x, baseLevel.bossLockTriggerX, fixedDt);
@@ -438,6 +460,7 @@ function bootstrap(): void {
           }
 
           particles.update(fixedDt);
+          lighting.update(fixedDt, playableLevel, camera.width);
 
           if (outcome === 'GAME_OVER' && fsm.is('PLAYING')) {
             arsenal.resetOnDeath();
@@ -456,6 +479,7 @@ function bootstrap(): void {
         }
         case 'BOSS_CLEAR': {
           particles.update(fixedDt);
+          lighting.update(fixedDt, baseLevel, camera.width);
           if (snapshot.moveY !== 0 && snapshot.moveY !== prevMenuMoveY) {
             bossClearChoice = bossClearChoice === 'NEXT_LOOP' ? 'PLAY_AGAIN' : 'NEXT_LOOP';
           }
@@ -475,6 +499,7 @@ function bootstrap(): void {
         }
         case 'GAME_OVER': {
           particles.update(fixedDt);
+          lighting.update(fixedDt, baseLevel, camera.width);
           if (fsm.elapsedTicks > 15 && snapshot.confirmPressed) {
             resetStage(settings.difficulty === 'HARD' ? 2 : 1, false);
             audio.startStageMusic();
@@ -522,6 +547,7 @@ function bootstrap(): void {
         victoryPose: player.isVictoryPose,
         projectiles,
         particles,
+        lighting,
         weaponEntities,
         enemies,
         bridges,

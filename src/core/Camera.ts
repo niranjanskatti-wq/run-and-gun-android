@@ -1,16 +1,25 @@
 import { clamp } from '../entities/EntityTypes';
-import { CAMERA_CONFIG, VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from './Config';
+import {
+  CAMERA_CONFIG,
+  MAX_VIRTUAL_WIDTH,
+  MIN_VIRTUAL_WIDTH,
+  VIRTUAL_HEIGHT,
+  VIRTUAL_WIDTH,
+} from './Config';
 
 /**
- * Classic forward-scrolling arcade horizontal camera.
- * - Advances when player crosses ~42% of the virtual screen width.
+ * Classic forward-scrolling horizontal arcade camera with dynamic ultrawide viewport support.
+ * - Fixed 240px virtual height; dynamic width (426..560px) fills modern phones edge-to-edge.
+ * - Advances when player crosses ~42% of the viewport width.
  * - Never scrolls backward past its furthest left-edge scroll position.
- * - Supports boss-arena horizontal lock and decaying screen shake.
+ * - Automatically right-aligns boss lock to the fortress end across all aspect ratios.
  */
 export class Camera {
   private scrollX = 0;
   private maxScrollX = 0;
   private levelWidth = VIRTUAL_WIDTH;
+  private viewWidth = VIRTUAL_WIDTH;
+  private bossLockConfigured = false;
   private bossLockX: number | null = null;
   private bossLocked = false;
 
@@ -22,19 +31,40 @@ export class Camera {
   private shakeOffsetX = 0;
   private shakeOffsetY = 0;
 
-  readonly width = VIRTUAL_WIDTH;
   readonly height = VIRTUAL_HEIGHT;
 
+  get width(): number {
+    return this.viewWidth;
+  }
+
+  setViewportWidth(width: number): void {
+    const nextWidth = clamp(Math.round(width), MIN_VIRTUAL_WIDTH, MAX_VIRTUAL_WIDTH);
+    if (nextWidth === this.viewWidth) return;
+    this.viewWidth = nextWidth;
+
+    const maxAllowed = Math.max(0, this.levelWidth - this.viewWidth);
+    if (this.bossLockConfigured) {
+      this.bossLockX = maxAllowed;
+    }
+    this.scrollX = clamp(this.scrollX, 0, maxAllowed);
+    this.maxScrollX = clamp(this.maxScrollX, 0, maxAllowed);
+    if (this.bossLocked && this.bossLockX !== null) {
+      this.scrollX = this.bossLockX;
+      this.maxScrollX = this.bossLockX;
+    }
+  }
+
   configure(levelWidth: number, bossLockX: number | null): void {
-    this.levelWidth = Math.max(VIRTUAL_WIDTH, levelWidth);
+    this.levelWidth = Math.max(this.viewWidth, levelWidth);
+    this.bossLockConfigured = bossLockX !== null;
     this.bossLockX =
-      bossLockX === null ? null : clamp(bossLockX, 0, Math.max(0, this.levelWidth - VIRTUAL_WIDTH));
+      bossLockX === null ? null : Math.max(0, this.levelWidth - this.viewWidth);
     this.bossLocked = false;
     this.reset(0);
   }
 
   reset(initialX = 0): void {
-    const maxAllowed = Math.max(0, this.levelWidth - VIRTUAL_WIDTH);
+    const maxAllowed = Math.max(0, this.levelWidth - this.viewWidth);
     this.scrollX = clamp(initialX, 0, maxAllowed);
     this.maxScrollX = this.scrollX;
     this.bossLocked = false;
@@ -62,7 +92,7 @@ export class Camera {
   }
 
   get rightEdge(): number {
-    return this.scrollX + VIRTUAL_WIDTH;
+    return this.scrollX + this.viewWidth;
   }
 
   get isBossLocked(): boolean {
@@ -74,7 +104,6 @@ export class Camera {
       return;
     }
     this.bossLocked = true;
-    // Ensure lock position is at least current scroll so screen never snaps backward
     this.scrollX = Math.max(this.scrollX, this.bossLockX);
     this.maxScrollX = this.scrollX;
   }
@@ -83,7 +112,6 @@ export class Camera {
     if (intensity <= 0 || durationSeconds <= 0) {
       return;
     }
-    // Keep the stronger shake if one is already running
     if (intensity >= this.shakeIntensity || this.shakeTimer <= 0) {
       this.shakeIntensity = intensity;
       this.shakeDuration = durationSeconds;
@@ -97,12 +125,12 @@ export class Camera {
     }
 
     if (!this.bossLocked) {
-      const triggerScreenX = VIRTUAL_WIDTH * CAMERA_CONFIG.scrollThresholdRatio;
+      const triggerScreenX = this.viewWidth * CAMERA_CONFIG.scrollThresholdRatio;
       const desiredScrollX = playerCenterX - triggerScreenX;
       const hardMax =
         this.bossLockX !== null
           ? this.bossLockX
-          : Math.max(0, this.levelWidth - VIRTUAL_WIDTH);
+          : Math.max(0, this.levelWidth - this.viewWidth);
 
       if (desiredScrollX > this.maxScrollX) {
         this.maxScrollX = clamp(desiredScrollX, 0, hardMax);

@@ -1,5 +1,5 @@
 import type { Camera } from '../core/Camera';
-import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../core/Config';
+import { VIRTUAL_HEIGHT } from '../core/Config';
 import type { Rect } from '../entities/EntityTypes';
 import { PALETTE } from '../rendering/Palette';
 
@@ -225,7 +225,7 @@ export class ProjectileSystem {
       if (!b.active) continue;
       const sx = camera.worldToScreenX(b.x);
       const sy = camera.worldToScreenY(b.y);
-      if (sx < -24 || sx > VIRTUAL_WIDTH + 24) continue;
+      if (sx < -24 || sx > camera.width + 24) continue;
 
       switch (b.kind) {
         case 'DEFAULT': {
@@ -258,7 +258,6 @@ export class ProjectileSystem {
           break;
         }
         case 'L': {
-          // Segmented cyan-and-white piercing laser beam along exact aim vector
           for (let seg = -3; seg <= 1; seg++) {
             const lx = Math.round(sx + b.dirX * seg * 5);
             const ly = Math.round(sy + b.dirY * seg * 5);
@@ -282,12 +281,11 @@ export class ProjectileSystem {
       }
     }
 
-    // High-contrast enemy projectiles (bright pulsing cores readable on sky & rock)
     for (const b of this.enemyBullets) {
       if (!b.active) continue;
       const sx = camera.worldToScreenX(b.x);
       const sy = camera.worldToScreenY(b.y);
-      if (sx < -12 || sx > VIRTUAL_WIDTH + 12) continue;
+      if (sx < -12 || sx > camera.width + 12) continue;
 
       const flash = Math.floor((tickCount + b.age) / 3) % 2 === 0;
       if (b.kind === 'PLASMA') {

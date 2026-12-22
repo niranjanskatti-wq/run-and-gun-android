@@ -1,4 +1,4 @@
-import { VIRTUAL_HEIGHT, VIRTUAL_WIDTH } from '../core/Config';
+import { VIRTUAL_HEIGHT } from '../core/Config';
 import { PALETTE } from '../rendering/Palette';
 import type { ParallaxBackground } from '../rendering/ParallaxBackground';
 import { bakeCanvas, bakeSpriteMatrix, drawBakedSprite, type BakedSprite } from '../rendering/SpriteBaker';
@@ -454,21 +454,25 @@ export class TitleScreenRenderer {
   render(
     ctx: CanvasRenderingContext2D,
     parallax: ParallaxBackground,
+    viewWidth: number,
     tickCount: number,
     touchModeActive: boolean,
     transitionFlashAlpha: number,
   ): void {
-    // 1. Starry black sky + snow-capped mountains + bottom palm canopy
-    parallax.drawTitleBackdrop(ctx, tickCount);
+    // 1. Atmospheric midnight sky + moon + warzone horizon + mountains + palms
+    parallax.drawTitleBackdrop(ctx, viewWidth, tickCount);
+
+    // Center the logo+busts pair cleanly on any 16:9 or 20:9+ ultrawide phone
+    const groupOffsetX = Math.round((viewWidth - 426) / 2);
 
     // 2. Bold fiery "C" + chrome "ONTRA" emblem on upper-left/center
-    ctx.drawImage(this.emblem, 72, 18);
+    ctx.drawImage(this.emblem, 72 + groupOffsetX, 18);
 
     // 3. Two action commando portrait busts on upper-right
-    ctx.drawImage(this.busts, 276, 16);
+    ctx.drawImage(this.busts, 276 + groupOffsetX, 16);
 
     // 4. Centered metallic "PRESS TO START" + pulsing golden falcon cursor immediately left
-    const textX = Math.round((VIRTUAL_WIDTH - this.pressStart.width) / 2) + 8;
+    const textX = Math.round((viewWidth - this.pressStart.width) / 2) + 8;
     const textY = 122;
 
     const pulseVisible = Math.floor(tickCount / 18) % 2 === 0;
@@ -479,22 +483,20 @@ export class TitleScreenRenderer {
     const falconBob = Math.round(Math.sin(tickCount * 0.16) * 1.2);
     drawBakedSprite(ctx, this.falcon, textX - 24, textY + 3 + falconBob, false);
 
-    // Subtle tiny control hint on the dark palm base for local testing (zero clutter)
     if (!touchModeActive) {
       ctx.font = '6px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'bottom';
-      ctx.fillStyle = 'rgba(200, 224, 240, 0.45)';
-      ctx.fillText('ENTER / SPACE TO START   •   ?debug=1 FOR HITBOXES', VIRTUAL_WIDTH / 2, VIRTUAL_HEIGHT - 2);
+      ctx.fillStyle = 'rgba(200, 224, 240, 0.52)';
+      ctx.fillText('ENTER / SPACE TO START   •   ?debug=1 FOR HITBOXES', viewWidth / 2, VIRTUAL_HEIGHT - 2);
       ctx.textAlign = 'left';
     }
 
-    // Crisp arcade white flash fade when starting into STAGE_INTRO / PLAYING
     if (transitionFlashAlpha > 0) {
       const prevAlpha = ctx.globalAlpha;
       ctx.globalAlpha = Math.min(1, transitionFlashAlpha);
       ctx.fillStyle = '#ffffff';
-      ctx.fillRect(0, 0, VIRTUAL_WIDTH, VIRTUAL_HEIGHT);
+      ctx.fillRect(0, 0, viewWidth, VIRTUAL_HEIGHT);
       ctx.globalAlpha = prevAlpha;
     }
   }

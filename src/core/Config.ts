@@ -5,6 +5,8 @@
 
 export const VIRTUAL_WIDTH = 426;
 export const VIRTUAL_HEIGHT = 240;
+export const MIN_VIRTUAL_WIDTH = 426;
+export const MAX_VIRTUAL_WIDTH = 560;
 
 export const FIXED_FPS = 60;
 export const FIXED_DT = 1 / FIXED_FPS;

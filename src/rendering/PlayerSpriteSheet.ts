@@ -3,33 +3,38 @@ import { PALETTE } from './Palette';
 import { bakeCanvas, bakeSpriteMatrix, drawBakedSprite, type BakedSprite } from './SpriteBaker';
 
 const COMMIT_PALETTE = {
-  o: '#000000',
-  h: PALETTE.hairDark,
-  H: PALETTE.hairMid,
-  r: PALETTE.bandBright,
-  R: PALETTE.bandDark,
-  s: PALETTE.skinLight,
-  S: PALETTE.skinMid,
-  d: PALETTE.skinShadow,
-  p: PALETTE.pantsBright,
-  b: PALETTE.pantsMid,
-  B: PALETTE.pantsDark,
-  k: PALETTE.bootDark,
-  l: PALETTE.bootLight,
-  g: PALETTE.gunLight,
-  m: PALETTE.gunMid,
-  G: PALETTE.gunDark,
-  w: PALETTE.gunStock,
+  o: '#08060a',
+  h: '#241004',
+  H: '#643818',
+  r: '#ff281c',
+  R: '#b00808',
+  q: '#ffa080',
+  s: '#f8be8e',
+  S: '#d87844',
+  d: '#8c3418',
+  p: '#5ea0ff',
+  b: '#1e54d8',
+  B: '#0c2078',
+  k: '#1a1c26',
+  l: '#98a4bc',
+  g: '#eef4ff',
+  m: '#8894ac',
+  G: '#303646',
+  w: '#96501c',
 } as const;
 
-// Clean 24x32 bare-chested commando builder drawn once into offscreen canvases (normal + flipX)
-function bakeStandingPose(
+/**
+ * Heroic 16-bit / Neo-Geo bare-chested commando (34x40 canvas footprint, bottom-aligned to hitbox).
+ * Features a 1px dark-ink contour + crisp bright rim highlight on shoulders/headband/rifle so he
+ * pops unmistakably against dark palm canopies, misty mountains, and rocky cliffs.
+ */
+function bakeHeroPose(
   aim: 'E' | 'N' | 'NE' | 'SE',
   legPhase: number,
   bobY: number,
 ): BakedSprite {
-  const width = 28;
-  const height = 34;
+  const width = 34;
+  const height = 40;
 
   const drawInto = (ctx: CanvasRenderingContext2D, flipX: boolean): void => {
     ctx.save();
@@ -38,150 +43,160 @@ function bakeStandingPose(
       ctx.scale(-1, 1);
     }
 
-    const ox = 14; // torso centerline
-    const oy = 2 + bobY;
+    const ox = 16;
+    const oy = 3 + bobY;
 
-    // Headband trailing tail (flutters behind head)
-    const tailShift = legPhase % 2 === 0 ? 0 : 1;
-    ctx.fillStyle = PALETTE.bandDark;
-    ctx.fillRect(ox - 8, oy + 5 + tailShift, 4, 2);
-    ctx.fillStyle = PALETTE.bandBright;
-    ctx.fillRect(ox - 7, oy + 4, 3, 2);
+    // 1. Hair & sculpted head with crisp dark outline + top rim light
+    ctx.fillStyle = '#08060a';
+    ctx.fillRect(ox - 5, oy, 10, 11);
+    ctx.fillStyle = '#241004';
+    ctx.fillRect(ox - 4, oy + 1, 8, 4);
+    ctx.fillStyle = '#6c3c18';
+    ctx.fillRect(ox - 3, oy + 1, 5, 2);
+    ctx.fillStyle = '#a86c34'; // subtle moonlit rim on hair crest
+    ctx.fillRect(ox - 2, oy + 1, 3, 1);
 
-    // Hair & head outline
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(ox - 4, oy, 8, 9);
-    ctx.fillStyle = PALETTE.hairDark;
-    ctx.fillRect(ox - 3, oy + 1, 6, 3);
-    ctx.fillStyle = PALETTE.hairMid;
-    ctx.fillRect(ox - 2, oy + 1, 3, 2);
+    // Glowing crimson headband (pops sharply on dark backgrounds)
+    ctx.fillStyle = '#b00808';
+    ctx.fillRect(ox - 5, oy + 4, 10, 2);
+    ctx.fillStyle = '#ff2a1c';
+    ctx.fillRect(ox - 4, oy + 3, 9, 2);
+    ctx.fillStyle = '#ffb098'; // bright headband rim highlight
+    ctx.fillRect(ox - 2, oy + 3, 6, 1);
 
-    // Red headband
-    ctx.fillStyle = PALETTE.bandBright;
-    ctx.fillRect(ox - 4, oy + 3, 8, 2);
-    ctx.fillStyle = PALETTE.bandDark;
-    ctx.fillRect(ox - 4, oy + 4, 2, 1);
+    // Chiseled sunlit face + strong jaw
+    ctx.fillStyle = '#d87844';
+    ctx.fillRect(ox - 3, oy + 5, 7, 5);
+    ctx.fillStyle = '#f8be8e';
+    ctx.fillRect(ox - 1, oy + 5, 5, 4);
+    ctx.fillStyle = '#ffe6cc'; // bright nose/brow rim
+    ctx.fillRect(ox + 2, oy + 5, 2, 2);
+    ctx.fillStyle = '#08060a';
+    ctx.fillRect(ox + 2, oy + 7, 2, 1); // fierce eye
+    ctx.fillStyle = '#8c3418';
+    ctx.fillRect(ox - 2, oy + 9, 5, 1); // chin shadow
 
-    // Sunlit face
-    ctx.fillStyle = PALETTE.skinLight;
-    ctx.fillRect(ox - 2, oy + 5, 6, 3);
-    ctx.fillStyle = PALETTE.skinMid;
-    ctx.fillRect(ox - 3, oy + 5, 2, 3);
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(ox + 2, oy + 6, 1, 1); // eye
-    ctx.fillStyle = PALETTE.skinShadow;
-    ctx.fillRect(ox - 1, oy + 8, 4, 1); // jaw
+    // 2. Heroic muscular bare torso with rim highlights + dark-ink silhouette
+    ctx.fillStyle = '#08060a';
+    ctx.fillRect(ox - 6, oy + 10, 12, 11);
+    ctx.fillStyle = '#8c3418';
+    ctx.fillRect(ox - 5, oy + 11, 10, 9);
+    ctx.fillStyle = '#d87844';
+    ctx.fillRect(ox - 4, oy + 11, 8, 8);
+    ctx.fillStyle = '#f8be8e';
+    ctx.fillRect(ox - 3, oy + 11, 7, 5);
+    ctx.fillStyle = '#ffe6cc'; // bright moonlit shoulder rim
+    ctx.fillRect(ox - 4, oy + 11, 3, 2);
+    ctx.fillRect(ox + 1, oy + 12, 3, 2);
+    // Pectoral / abs shading lines
+    ctx.fillStyle = '#a0421c';
+    ctx.fillRect(ox - 1, oy + 14, 4, 1);
+    ctx.fillRect(ox - 2, oy + 16, 5, 1);
+    ctx.fillRect(ox, oy + 12, 1, 5);
 
-    // Bare muscular chest & shoulders
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(ox - 5, oy + 9, 10, 9);
-    ctx.fillStyle = PALETTE.skinMid;
-    ctx.fillRect(ox - 4, oy + 9, 8, 8);
-    ctx.fillStyle = PALETTE.skinLight;
-    ctx.fillRect(ox - 2, oy + 10, 6, 4);
-    ctx.fillStyle = PALETTE.skinShadow;
-    ctx.fillRect(ox - 4, oy + 14, 8, 2);
-    ctx.fillStyle = PALETTE.skinHighlight;
-    ctx.fillRect(ox + 1, oy + 10, 2, 2);
+    // 3. Tactical utility belt + brass buckle + ammo pouches
+    ctx.fillStyle = '#08060a';
+    ctx.fillRect(ox - 5, oy + 20, 10, 3);
+    ctx.fillStyle = '#48341c';
+    ctx.fillRect(ox - 4, oy + 21, 8, 1);
+    ctx.fillStyle = '#ffe058'; // brass buckle
+    ctx.fillRect(ox + 1, oy + 20, 2, 2);
+    ctx.fillStyle = '#6c502c'; // side pouch
+    ctx.fillRect(ox - 4, oy + 20, 2, 2);
 
-    // Belt buckle
-    ctx.fillStyle = PALETTE.gunDark;
-    ctx.fillRect(ox - 4, oy + 17, 8, 2);
-    ctx.fillStyle = PALETTE.logoGold;
-    ctx.fillRect(ox + 1, oy + 17, 2, 2);
-
-    // 6-phase animated combat legs & boots
+    // 4. 6-phase muscular combat legs in crisp royal-blue pants + detailed boots
     const legSets: readonly [number, number, number, number][] = [
-      // [backFootX, backFootY, frontFootX, frontFootY]
-      [-3, 31, 2, 31], // idle
-      [-6, 30, 5, 29], // run 0 stride wide
-      [-3, 31, 3, 28], // run 1 passing
-      [0, 31, 1, 30], // run 2 gather
-      [-5, 29, 6, 30], // run 3 opposite wide
-      [-2, 28, 3, 31], // run 4 passing
-      [-1, 30, 0, 31], // run 5 gather
+      [-3, 35, 3, 35], // idle heroic stance
+      [-7, 34, 6, 32], // run 0 wide
+      [-3, 35, 3, 31], // run 1 passing
+      [0, 35, 2, 34], // run 2 gather
+      [-6, 32, 7, 34], // run 3 opposite wide
+      [-2, 31, 4, 35], // run 4 passing
+      [-1, 34, 1, 35], // run 5 gather
     ];
     const [bx, by, fx, fy] = legSets[legPhase] ?? legSets[0]!;
 
     const drawLeg = (footX: number, footY: number, back: boolean): void => {
-      const hipX = ox + (back ? -2 : 1);
-      const hipY = oy + 19;
-      const steps = 8;
+      const hipX = ox + (back ? -2 : 2);
+      const hipY = oy + 23;
+      const steps = 9;
       for (let s = 0; s <= steps; s++) {
         const t = s / steps;
         const lx = Math.round(hipX + (ox + footX - hipX) * t);
         const ly = Math.round(hipY + (footY - 2 - hipY) * t);
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(lx - 2, ly - 1, 5, 3);
-        ctx.fillStyle = back ? PALETTE.pantsDark : PALETTE.pantsMid;
-        ctx.fillRect(lx - 1, ly, 3, 2);
-        if (!back && s > 1 && s < 6) {
-          ctx.fillStyle = PALETTE.pantsBright;
-          ctx.fillRect(lx, ly, 1, 2);
+        ctx.fillStyle = '#08060a';
+        ctx.fillRect(lx - 2, ly - 1, 6, 4);
+        ctx.fillStyle = back ? '#0c2078' : '#1e54d8';
+        ctx.fillRect(lx - 1, ly, 4, 2);
+        if (!back) {
+          ctx.fillStyle = '#64a8ff'; // crisp front leg rim highlight
+          ctx.fillRect(lx + 1, ly, 2, 2);
         }
       }
-      // Boot
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(ox + footX - 2, footY - 1, 6, 4);
-      ctx.fillStyle = back ? PALETTE.bootDark : PALETTE.bootLight;
-      ctx.fillRect(ox + footX - 1, footY, 4, 2);
+      // Detailed combat boot
+      ctx.fillStyle = '#08060a';
+      ctx.fillRect(ox + footX - 2, footY - 1, 7, 5);
+      ctx.fillStyle = back ? '#282c38' : '#40485c';
+      ctx.fillRect(ox + footX - 1, footY, 5, 3);
+      ctx.fillStyle = '#9aa8c4'; // boot toe highlight
+      ctx.fillRect(ox + footX + 1, footY, 3, 1);
+      ctx.fillStyle = '#181a22'; // sole tread
+      ctx.fillRect(ox + footX - 1, footY + 2, 5, 1);
     };
 
     drawLeg(bx, by, true);
     drawLeg(fx, fy, false);
 
-    // Arms & assault rifle aimed cleanly by direction
+    // 5. Forearm + detailed 16-bit assault rifle aimed cleanly by direction
     if (aim === 'E') {
-      // Forearm gripping rifle
-      ctx.fillStyle = PALETTE.skinMid;
-      ctx.fillRect(ox - 1, oy + 12, 6, 3);
-      ctx.fillStyle = PALETTE.skinLight;
-      ctx.fillRect(ox, oy + 12, 4, 2);
-      // Rifle
-      ctx.fillStyle = PALETTE.gunStock;
-      ctx.fillRect(ox - 3, oy + 13, 4, 3);
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(ox + 1, oy + 11, 13, 4);
-      ctx.fillStyle = PALETTE.gunMid;
-      ctx.fillRect(ox + 1, oy + 12, 11, 2);
-      ctx.fillStyle = PALETTE.gunLight;
-      ctx.fillRect(ox + 3, oy + 12, 8, 1);
-      ctx.fillStyle = PALETTE.gunDark;
-      ctx.fillRect(ox + 5, oy + 14, 2, 3); // magazine
+      ctx.fillStyle = '#08060a';
+      ctx.fillRect(ox - 2, oy + 14, 9, 4);
+      ctx.fillStyle = '#f8be8e';
+      ctx.fillRect(ox - 1, oy + 15, 7, 2);
+      // Rifle stock + dark chassis + silver barrel + curved magazine
+      ctx.fillStyle = '#96501c';
+      ctx.fillRect(ox - 4, oy + 15, 5, 3);
+      ctx.fillStyle = '#08060a';
+      ctx.fillRect(ox + 1, oy + 12, 16, 5);
+      ctx.fillStyle = '#384050';
+      ctx.fillRect(ox + 2, oy + 13, 14, 3);
+      ctx.fillStyle = '#b4c2d8';
+      ctx.fillRect(ox + 3, oy + 13, 12, 1);
+      ctx.fillStyle = '#eef4ff'; // crisp specular steel highlight
+      ctx.fillRect(ox + 5, oy + 13, 7, 1);
+      ctx.fillStyle = '#202430';
+      ctx.fillRect(ox + 6, oy + 16, 3, 4); // mag
     } else if (aim === 'N') {
-      // Raised arms + vertical rifle
-      ctx.fillStyle = PALETTE.skinLight;
-      ctx.fillRect(ox + 2, oy + 5, 3, 6);
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(ox + 2, oy - 3, 4, 12);
-      ctx.fillStyle = PALETTE.gunMid;
-      ctx.fillRect(ox + 3, oy - 2, 2, 10);
-      ctx.fillStyle = PALETTE.gunLight;
-      ctx.fillRect(ox + 3, oy - 2, 1, 8);
-      ctx.fillStyle = PALETTE.gunStock;
-      ctx.fillRect(ox + 2, oy + 8, 3, 3);
+      ctx.fillStyle = '#f8be8e';
+      ctx.fillRect(ox + 2, oy + 6, 4, 7);
+      ctx.fillStyle = '#08060a';
+      ctx.fillRect(ox + 2, oy - 3, 5, 14);
+      ctx.fillStyle = '#8894ac';
+      ctx.fillRect(ox + 3, oy - 2, 3, 11);
+      ctx.fillStyle = '#eef4ff';
+      ctx.fillRect(ox + 4, oy - 2, 1, 9);
+      ctx.fillStyle = '#96501c';
+      ctx.fillRect(ox + 2, oy + 9, 4, 3);
     } else if (aim === 'NE') {
-      // Diagonal up-right rifle
-      ctx.fillStyle = PALETTE.skinLight;
-      ctx.fillRect(ox + 1, oy + 9, 4, 3);
-      for (let i = 0; i < 11; i++) {
+      ctx.fillStyle = '#f8be8e';
+      ctx.fillRect(ox + 1, oy + 11, 5, 3);
+      for (let i = 0; i < 13; i++) {
         const gx = ox + 2 + i;
-        const gy = oy + 11 - i;
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(gx - 1, gy - 1, 3, 3);
-        ctx.fillStyle = i < 2 ? PALETTE.gunStock : i % 2 === 0 ? PALETTE.gunLight : PALETTE.gunMid;
+        const gy = oy + 13 - i;
+        ctx.fillStyle = '#08060a';
+        ctx.fillRect(gx - 1, gy - 1, 4, 4);
+        ctx.fillStyle = i < 2 ? '#96501c' : i % 2 === 0 ? '#eef4ff' : '#8894ac';
         ctx.fillRect(gx, gy, 2, 2);
       }
     } else {
-      // SE diagonal down-right rifle
-      ctx.fillStyle = PALETTE.skinLight;
-      ctx.fillRect(ox + 1, oy + 12, 4, 3);
-      for (let i = 0; i < 10; i++) {
+      ctx.fillStyle = '#f8be8e';
+      ctx.fillRect(ox + 1, oy + 14, 5, 3);
+      for (let i = 0; i < 12; i++) {
         const gx = ox + 2 + i;
-        const gy = oy + 13 + Math.round(i * 0.85);
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(gx - 1, gy - 1, 3, 3);
-        ctx.fillStyle = i < 2 ? PALETTE.gunStock : i % 2 === 0 ? PALETTE.gunLight : PALETTE.gunMid;
+        const gy = oy + 14 + Math.round(i * 0.85);
+        ctx.fillStyle = '#08060a';
+        ctx.fillRect(gx - 1, gy - 1, 4, 4);
+        ctx.fillStyle = i < 2 ? '#96501c' : i % 2 === 0 ? '#eef4ff' : '#8894ac';
         ctx.fillRect(gx, gy, 2, 2);
       }
     }
@@ -197,24 +212,22 @@ function bakeStandingPose(
   };
 }
 
-// 30x14 flat prone firing pose (headband, muscled back, blue combat pants, extended rifle)
 const PRONE_MATRIX = [
-  '.............oHHHooo..........',
-  '............orrrrrrro.........',
-  '...........oRrssssssso........',
-  '...........osssSSoSSso..oggmmg',
-  '..ooooooo..oSSsSSSSssooggggggm',
-  '.obbbbbbbooSSSSSSsssowwmmmmGGm',
-  'okbbbpppbbboSSsssssssooomoGGoo',
-  'olbbbbppbbbooSSSSSSSSooo......',
-  'okBBBBbbbbbbosssssSSoo........',
-  '.olBBBBBBBBbosssSSooo.........',
-  '..ooooooooooooooo.............',
+  '.............oHHHooo............',
+  '............orqrrrrro...........',
+  '...........oRrssssssso..........',
+  '...........osssSSoSSso..oggggmmg',
+  '..ooooooo..oSSsSSSSssoogggggggmm',
+  '.obbbbbbbooSSSSSSsssowwmmmmGGGmm',
+  'okbbbpppbbboSSsssssssooomoGGoo..',
+  'olbbbbppbbbooSSSSSSSSooo........',
+  'okBBBBbbbbbbosssssSSoo..........',
+  '.olBBBBBBBBbosssSSooo...........',
+  '..ooooooooooooooo...............',
 ];
 
-// 4 tight tucked somersault spin frames (20x20)
 function bakeSomersaultFrame(quarterTurn: number): BakedSprite {
-  const size = 22;
+  const size = 24;
   const drawInto = (ctx: CanvasRenderingContext2D, flipX: boolean): void => {
     ctx.save();
     if (flipX) {
@@ -224,34 +237,30 @@ function bakeSomersaultFrame(quarterTurn: number): BakedSprite {
     ctx.translate(size / 2, size / 2);
     ctx.rotate((quarterTurn * Math.PI) / 2);
 
-    // Outer tucked silhouette
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(-8, -8, 16, 16);
+    ctx.fillStyle = '#08060a';
+    ctx.fillRect(-9, -9, 18, 18);
+    ctx.fillStyle = '#1e54d8';
+    ctx.fillRect(-7, 1, 14, 7);
+    ctx.fillStyle = '#64a8ff';
+    ctx.fillRect(-5, 2, 7, 3);
+    ctx.fillStyle = '#9aa8c4';
+    ctx.fillRect(3, 3, 5, 3);
 
-    // Blue pants lower arc
-    ctx.fillStyle = PALETTE.pantsMid;
-    ctx.fillRect(-6, 1, 12, 6);
-    ctx.fillStyle = PALETTE.pantsBright;
-    ctx.fillRect(-4, 2, 6, 3);
-    ctx.fillStyle = PALETTE.bootLight;
-    ctx.fillRect(3, 3, 4, 3);
+    ctx.fillStyle = '#d87844';
+    ctx.fillRect(-7, -6, 12, 8);
+    ctx.fillStyle = '#ffe0c0';
+    ctx.fillRect(-5, -5, 6, 4);
 
-    // Bare torso + skin core
-    ctx.fillStyle = PALETTE.skinMid;
-    ctx.fillRect(-6, -5, 11, 7);
-    ctx.fillStyle = PALETTE.skinLight;
-    ctx.fillRect(-4, -4, 6, 4);
+    ctx.fillStyle = '#ff2a1c';
+    ctx.fillRect(-6, -8, 12, 3);
+    ctx.fillStyle = '#ffb098';
+    ctx.fillRect(-4, -8, 7, 1);
+    ctx.fillStyle = '#241004';
+    ctx.fillRect(-8, -6, 3, 5);
 
-    // Bright red headband flash arc
-    ctx.fillStyle = PALETTE.bandBright;
-    ctx.fillRect(-5, -7, 10, 3);
-    ctx.fillStyle = PALETTE.hairDark;
-    ctx.fillRect(-7, -5, 3, 4);
-
-    // Rifle tucked across center
-    ctx.fillStyle = PALETTE.gunLight;
-    ctx.fillRect(-3, -1, 10, 2);
-    ctx.fillStyle = PALETTE.gunDark;
+    ctx.fillStyle = '#eef4ff';
+    ctx.fillRect(-3, -1, 11, 2);
+    ctx.fillStyle = '#303646';
     ctx.fillRect(-4, 0, 3, 2);
 
     ctx.restore();
@@ -266,8 +275,8 @@ function bakeSomersaultFrame(quarterTurn: number): BakedSprite {
 }
 
 function bakeSwimPose(aim: 'E' | 'N' | 'NE', bobFrame: number, ducking: boolean): BakedSprite {
-  const width = 26;
-  const height = 20;
+  const width = 28;
+  const height = 22;
 
   const drawInto = (ctx: CanvasRenderingContext2D, flipX: boolean): void => {
     ctx.save();
@@ -276,60 +285,54 @@ function bakeSwimPose(aim: 'E' | 'N' | 'NE', bobFrame: number, ducking: boolean)
       ctx.scale(-1, 1);
     }
 
-    const ox = 11;
-    const oy = ducking ? 9 : 4 + bobFrame;
+    const ox = 12;
+    const oy = ducking ? 10 : 4 + bobFrame;
 
-    // Headband tail
-    ctx.fillStyle = PALETTE.bandBright;
-    ctx.fillRect(ox - 7, oy + 3, 4, 2);
-
-    // Head
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(ox - 4, oy, 8, 8);
-    ctx.fillStyle = PALETTE.hairDark;
-    ctx.fillRect(ox - 3, oy + 1, 6, 2);
-    ctx.fillStyle = PALETTE.bandBright;
-    ctx.fillRect(ox - 4, oy + 3, 8, 2);
-    ctx.fillStyle = PALETTE.skinLight;
-    ctx.fillRect(ox - 2, oy + 5, 6, 2);
-    ctx.fillStyle = '#000000';
-    ctx.fillRect(ox + 2, oy + 5, 1, 1);
+    ctx.fillStyle = '#08060a';
+    ctx.fillRect(ox - 5, oy, 10, 9);
+    ctx.fillStyle = '#241004';
+    ctx.fillRect(ox - 4, oy + 1, 8, 2);
+    ctx.fillStyle = '#ff2a1c';
+    ctx.fillRect(ox - 5, oy + 3, 10, 2);
+    ctx.fillStyle = '#ffb098';
+    ctx.fillRect(ox - 3, oy + 3, 6, 1);
+    ctx.fillStyle = '#f8be8e';
+    ctx.fillRect(ox - 2, oy + 5, 6, 3);
+    ctx.fillStyle = '#08060a';
+    ctx.fillRect(ox + 2, oy + 6, 1, 1);
 
     if (!ducking) {
-      // Bare shoulders peeking above water surface
-      ctx.fillStyle = '#000000';
-      ctx.fillRect(ox - 5, oy + 8, 10, 6);
-      ctx.fillStyle = PALETTE.skinMid;
-      ctx.fillRect(ox - 4, oy + 8, 8, 5);
-      ctx.fillStyle = PALETTE.skinLight;
-      ctx.fillRect(ox - 2, oy + 9, 5, 3);
+      ctx.fillStyle = '#08060a';
+      ctx.fillRect(ox - 6, oy + 9, 12, 7);
+      ctx.fillStyle = '#d87844';
+      ctx.fillRect(ox - 5, oy + 10, 10, 5);
+      ctx.fillStyle = '#ffe0c0';
+      ctx.fillRect(ox - 3, oy + 10, 6, 3);
 
-      // Rifle aimed above surf
       if (aim === 'E') {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(ox + 1, oy + 9, 12, 4);
-        ctx.fillStyle = PALETTE.gunMid;
-        ctx.fillRect(ox + 1, oy + 10, 10, 2);
-        ctx.fillStyle = PALETTE.gunLight;
-        ctx.fillRect(ox + 3, oy + 10, 7, 1);
+        ctx.fillStyle = '#08060a';
+        ctx.fillRect(ox + 1, oy + 10, 14, 4);
+        ctx.fillStyle = '#8894ac';
+        ctx.fillRect(ox + 2, oy + 11, 12, 2);
+        ctx.fillStyle = '#eef4ff';
+        ctx.fillRect(ox + 4, oy + 11, 8, 1);
       } else if (aim === 'N') {
-        ctx.fillStyle = '#000000';
-        ctx.fillRect(ox + 3, oy - 3, 4, 11);
-        ctx.fillStyle = PALETTE.gunLight;
-        ctx.fillRect(ox + 4, oy - 2, 2, 9);
+        ctx.fillStyle = '#08060a';
+        ctx.fillRect(ox + 3, oy - 3, 5, 12);
+        ctx.fillStyle = '#eef4ff';
+        ctx.fillRect(ox + 5, oy - 2, 2, 9);
       } else {
-        for (let i = 0; i < 9; i++) {
-          ctx.fillStyle = '#000000';
-          ctx.fillRect(ox + 2 + i - 1, oy + 9 - i - 1, 3, 3);
-          ctx.fillStyle = i % 2 === 0 ? PALETTE.gunLight : PALETTE.gunMid;
-          ctx.fillRect(ox + 2 + i, oy + 9 - i, 2, 2);
+        for (let i = 0; i < 10; i++) {
+          ctx.fillStyle = '#08060a';
+          ctx.fillRect(ox + 2 + i - 1, oy + 10 - i - 1, 3, 3);
+          ctx.fillStyle = i % 2 === 0 ? '#eef4ff' : '#8894ac';
+          ctx.fillRect(ox + 2 + i, oy + 10 - i, 2, 2);
         }
       }
     } else {
-      // Tiny foam bubble hint when submerged ducking
-      ctx.fillStyle = PALETTE.foamLight;
-      ctx.fillRect(ox + 4, oy - 2, 2, 2);
-      ctx.fillRect(ox - 3, oy - 1, 1, 1);
+      ctx.fillStyle = PALETTE.foamWhite;
+      ctx.fillRect(ox + 5, oy - 2, 2, 2);
+      ctx.fillRect(ox - 4, oy - 1, 1, 1);
     }
 
     ctx.restore();
@@ -343,10 +346,9 @@ function bakeSwimPose(aim: 'E' | 'N' | 'NE', bobFrame: number, ducking: boolean)
   };
 }
 
-// 26x24 dramatic death knockback fall pose
 const DEATH_MATRIX = [
   '.........oHHHooo..........',
-  '........orrrrrrro.........',
+  '........orqrrrrro.........',
   '...oo..oRrssssssso...oo...',
   '..osso.osssSSoSSso..osso..',
   '...oss.oSSsSSSSsso.osso...',
@@ -362,35 +364,35 @@ const DEATH_MATRIX = [
 ];
 
 export class PlayerSpriteSheet {
-  private readonly idleE = bakeStandingPose('E', 0, 0);
-  private readonly idleN = bakeStandingPose('N', 0, 0);
-  private readonly idleNE = bakeStandingPose('NE', 0, 0);
+  private readonly idleE = bakeHeroPose('E', 0, 0);
+  private readonly idleN = bakeHeroPose('N', 0, 0);
+  private readonly idleNE = bakeHeroPose('NE', 0, 0);
 
   private readonly runE: readonly BakedSprite[] = [
-    bakeStandingPose('E', 1, 0),
-    bakeStandingPose('E', 2, -1),
-    bakeStandingPose('E', 3, 0),
-    bakeStandingPose('E', 4, 0),
-    bakeStandingPose('E', 5, -1),
-    bakeStandingPose('E', 6, 0),
+    bakeHeroPose('E', 1, 0),
+    bakeHeroPose('E', 2, -1),
+    bakeHeroPose('E', 3, 0),
+    bakeHeroPose('E', 4, 0),
+    bakeHeroPose('E', 5, -1),
+    bakeHeroPose('E', 6, 0),
   ];
 
   private readonly runNE: readonly BakedSprite[] = [
-    bakeStandingPose('NE', 1, 0),
-    bakeStandingPose('NE', 2, -1),
-    bakeStandingPose('NE', 3, 0),
-    bakeStandingPose('NE', 4, 0),
-    bakeStandingPose('NE', 5, -1),
-    bakeStandingPose('NE', 6, 0),
+    bakeHeroPose('NE', 1, 0),
+    bakeHeroPose('NE', 2, -1),
+    bakeHeroPose('NE', 3, 0),
+    bakeHeroPose('NE', 4, 0),
+    bakeHeroPose('NE', 5, -1),
+    bakeHeroPose('NE', 6, 0),
   ];
 
   private readonly runSE: readonly BakedSprite[] = [
-    bakeStandingPose('SE', 1, 0),
-    bakeStandingPose('SE', 2, -1),
-    bakeStandingPose('SE', 3, 0),
-    bakeStandingPose('SE', 4, 0),
-    bakeStandingPose('SE', 5, -1),
-    bakeStandingPose('SE', 6, 0),
+    bakeHeroPose('SE', 1, 0),
+    bakeHeroPose('SE', 2, -1),
+    bakeHeroPose('SE', 3, 0),
+    bakeHeroPose('SE', 4, 0),
+    bakeHeroPose('SE', 5, -1),
+    bakeHeroPose('SE', 6, 0),
   ];
 
   private readonly prone = bakeSpriteMatrix(PRONE_MATRIX, COMMIT_PALETTE);
@@ -407,6 +409,31 @@ export class PlayerSpriteSheet {
   private readonly swimDuck = bakeSwimPose('E', 0, true);
   private readonly death = bakeSpriteMatrix(DEATH_MATRIX, COMMIT_PALETTE);
 
+  private drawHeadbandRibbon(
+    ctx: CanvasRenderingContext2D,
+    screenCenterX: number,
+    headY: number,
+    facing: -1 | 1,
+    tickCount: number,
+    movingFast: boolean,
+  ): void {
+    const dir = -facing;
+    const waveSpeed = movingFast ? 0.45 : 0.16;
+    const segLen = movingFast ? 11 : 7;
+    for (let i = 1; i <= segLen; i++) {
+      const rx = Math.round(screenCenterX + dir * (4 + i));
+      const ry = Math.round(headY + Math.sin(tickCount * waveSpeed - i * 0.55) * (movingFast ? 2.2 : 1.1) + i * 0.18);
+      ctx.fillStyle = '#08060a';
+      ctx.fillRect(rx - 1, ry - 1, 3, 4);
+      ctx.fillStyle = i < 4 ? '#ff2a1c' : '#d01010';
+      ctx.fillRect(rx, ry, 2, 2);
+      if (i % 3 === 1) {
+        ctx.fillStyle = '#ffb098';
+        ctx.fillRect(rx, ry, 1, 1);
+      }
+    }
+  }
+
   draw(
     ctx: CanvasRenderingContext2D,
     player: PlayerDebugSnapshot,
@@ -416,12 +443,12 @@ export class PlayerSpriteSheet {
     barrierColor: string | null = null,
     victoryPose = false,
   ): void {
-    // Shimmering rainbow Barrier aura behind player silhouette
+    // Shimmering rainbow Barrier aura
     if (barrierColor !== null) {
       ctx.strokeStyle = barrierColor;
       ctx.lineWidth = 2;
-      const bw = player.state === 'PRONE' ? 32 : 24;
-      const bh = player.state === 'PRONE' ? 18 : 34;
+      const bw = player.state === 'PRONE' ? 36 : 28;
+      const bh = player.state === 'PRONE' ? 18 : 38;
       ctx.strokeRect(
         Math.round(screenCenterX - bw / 2),
         Math.round(screenBottomY - bh),
@@ -431,7 +458,12 @@ export class PlayerSpriteSheet {
       ctx.lineWidth = 1;
     }
 
-    // Respawn invincibility subtle alpha blink (never vanishes completely on death drop)
+    // Subtle ground contact shadow beneath hero feet on solid/one-way ledges
+    if (player.grounded && !player.inWater && player.state !== 'RESPAWNING') {
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillRect(Math.round(screenCenterX - 9), Math.round(screenBottomY - 1), 18, 3);
+    }
+
     const invBlink = player.invincibleTicks > 0 && Math.floor(tickCount / 3) % 2 === 1;
     const prevAlpha = ctx.globalAlpha;
     if (invBlink) {
@@ -442,19 +474,14 @@ export class PlayerSpriteSheet {
 
     if (victoryPose) {
       const sprite = this.idleN;
-      drawBakedSprite(
-        ctx,
-        sprite,
-        screenCenterX - sprite.width / 2,
-        screenBottomY - sprite.height - (Math.floor(tickCount / 16) % 2),
-        flipX,
-      );
+      const bob = Math.floor(tickCount / 16) % 2;
+      this.drawHeadbandRibbon(ctx, screenCenterX, screenBottomY - 31 - bob, player.facing, tickCount, false);
+      drawBakedSprite(ctx, sprite, screenCenterX - sprite.width / 2, screenBottomY - sprite.height - bob, flipX);
       ctx.globalAlpha = prevAlpha;
       return;
     }
 
     if (player.state === 'RESPAWNING') {
-      // Drop-in death/respawn knockback silhouette before landing
       const sprite = player.vy > 0 && !player.grounded ? this.somersault[Math.floor(tickCount / 4) % 4]! : this.death;
       drawBakedSprite(ctx, sprite, screenCenterX - sprite.width / 2, screenBottomY - sprite.height, flipX);
       ctx.globalAlpha = prevAlpha;
@@ -462,13 +489,8 @@ export class PlayerSpriteSheet {
     }
 
     if (player.state === 'PRONE') {
-      drawBakedSprite(
-        ctx,
-        this.prone,
-        screenCenterX - this.prone.width / 2,
-        screenBottomY - this.prone.height + 1,
-        flipX,
-      );
+      this.drawHeadbandRibbon(ctx, screenCenterX, screenBottomY - 10, player.facing, tickCount, false);
+      drawBakedSprite(ctx, this.prone, screenCenterX - this.prone.width / 2, screenBottomY - this.prone.height + 1, flipX);
       ctx.globalAlpha = prevAlpha;
       return;
     }
@@ -476,22 +498,14 @@ export class PlayerSpriteSheet {
     if (player.state === 'SWIMMING') {
       const bob = Math.floor(tickCount / 14) % 2;
       let sprite: BakedSprite;
-      if (player.submergedDucking) {
-        sprite = this.swimDuck;
-      } else if (player.aimDir === 'N') {
-        sprite = this.swimN[bob]!;
-      } else if (player.aimDir === 'NE' || player.aimDir === 'NW') {
-        sprite = this.swimNE[bob]!;
-      } else {
-        sprite = this.swimE[bob]!;
+      if (player.submergedDucking) sprite = this.swimDuck;
+      else if (player.aimDir === 'N') sprite = this.swimN[bob]!;
+      else if (player.aimDir === 'NE' || player.aimDir === 'NW') sprite = this.swimNE[bob]!;
+      else sprite = this.swimE[bob]!;
+      if (!player.submergedDucking) {
+        this.drawHeadbandRibbon(ctx, screenCenterX, screenBottomY - 14 + bob, player.facing, tickCount, Math.abs(player.vx) > 5);
       }
-      drawBakedSprite(
-        ctx,
-        sprite,
-        screenCenterX - sprite.width / 2,
-        screenBottomY - sprite.height + 1,
-        flipX,
-      );
+      drawBakedSprite(ctx, sprite, screenCenterX - sprite.width / 2, screenBottomY - sprite.height + 1, flipX);
       ctx.globalAlpha = prevAlpha;
       return;
     }
@@ -499,13 +513,8 @@ export class PlayerSpriteSheet {
     if (player.state === 'JUMP' || player.state === 'FALL') {
       const spinFrame = Math.floor(tickCount / 4) % 4;
       const sprite = this.somersault[spinFrame]!;
-      drawBakedSprite(
-        ctx,
-        sprite,
-        screenCenterX - sprite.width / 2,
-        screenBottomY - sprite.height - 3,
-        flipX,
-      );
+      this.drawHeadbandRibbon(ctx, screenCenterX, screenBottomY - 19, player.facing, tickCount, true);
+      drawBakedSprite(ctx, sprite, screenCenterX - sprite.width / 2, screenBottomY - sprite.height - 3, flipX);
       ctx.globalAlpha = prevAlpha;
       return;
     }
@@ -520,6 +529,7 @@ export class PlayerSpriteSheet {
             ? this.runSE
             : this.runE;
       const sprite = bank[runIdx]!;
+      this.drawHeadbandRibbon(ctx, screenCenterX, screenBottomY - 31, player.facing, tickCount, true);
       drawBakedSprite(ctx, sprite, screenCenterX - sprite.width / 2, screenBottomY - sprite.height, flipX);
       ctx.globalAlpha = prevAlpha;
       return;
@@ -527,29 +537,9 @@ export class PlayerSpriteSheet {
 
     // IDLE
     const idleSprite =
-      aim === 'N'
-        ? this.idleN
-        : aim === 'NE' || aim === 'NW'
-          ? this.idleNE
-          : this.idleE;
-    drawBakedSprite(
-      ctx,
-      idleSprite,
-      screenCenterX - idleSprite.width / 2,
-      screenBottomY - idleSprite.height,
-      flipX,
-    );
-
+      aim === 'N' ? this.idleN : aim === 'NE' || aim === 'NW' ? this.idleNE : this.idleE;
+    this.drawHeadbandRibbon(ctx, screenCenterX, screenBottomY - 31, player.facing, tickCount, false);
+    drawBakedSprite(ctx, idleSprite, screenCenterX - idleSprite.width / 2, screenBottomY - idleSprite.height, flipX);
     ctx.globalAlpha = prevAlpha;
-  }
-
-  drawDeathFrame(ctx: CanvasRenderingContext2D, screenCenterX: number, screenBottomY: number, flipX: boolean): void {
-    drawBakedSprite(
-      ctx,
-      this.death,
-      screenCenterX - this.death.width / 2,
-      screenBottomY - this.death.height,
-      flipX,
-    );
   }
 }

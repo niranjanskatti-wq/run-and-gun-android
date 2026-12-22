@@ -1,6 +1,5 @@
 import type { AudioHooks } from '../audio/AudioHooks';
 import type { Camera } from '../core/Camera';
-import { VIRTUAL_WIDTH } from '../core/Config';
 import type { LevelData, WeaponCode } from '../levels/LevelTypes';
 import { PALETTE } from '../rendering/Palette';
 import { bakeCanvas, drawBakedSprite, type BakedSprite } from '../rendering/SpriteBaker';
@@ -452,7 +451,7 @@ export class WeaponEntitiesSystem {
       if (!pod.alive) continue;
       const sx = camera.worldToScreenX(pod.x);
       const sy = camera.worldToScreenY(pod.y);
-      if (sx + 24 < 0 || sx > VIRTUAL_WIDTH) continue;
+      if (sx + 24 < 0 || sx > camera.width) continue;
 
       if (pod.flashTicks > 0) {
         ctx.fillStyle = '#ffffff';
@@ -485,7 +484,7 @@ export class WeaponEntitiesSystem {
       if (!cap.active) continue;
       const sx = camera.worldToScreenX(cap.x);
       const sy = camera.worldToScreenY(cap.y);
-      if (sx < -26 || sx > VIRTUAL_WIDTH + 26) continue;
+      if (sx < -26 || sx > camera.width + 26) continue;
       drawBakedSprite(ctx, this.capsuleSprite, sx - 11, sy - 7, false);
       if (Math.floor(tickCount / 4) % 2 === 0) {
         ctx.fillStyle = PALETTE.logoYellow;
@@ -497,7 +496,7 @@ export class WeaponEntitiesSystem {
     for (const badge of this.badges) {
       const sx = camera.worldToScreenX(badge.x);
       const sy = camera.worldToScreenY(badge.y);
-      if (sx < -20 || sx > VIRTUAL_WIDTH + 20) continue;
+      if (sx < -20 || sx > camera.width + 20) continue;
 
       const flap = Math.floor(badge.age / 4) % 2 === 0;
       const wingY = flap ? sy - 5 : sy - 2;

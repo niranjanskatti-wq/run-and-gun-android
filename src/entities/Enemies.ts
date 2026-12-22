@@ -1,6 +1,5 @@
 import type { AudioHooks } from '../audio/AudioHooks';
 import type { Camera } from '../core/Camera';
-import { VIRTUAL_WIDTH } from '../core/Config';
 import type { LevelData } from '../levels/LevelTypes';
 import { PALETTE } from '../rendering/Palette';
 import { bakeCanvas, drawBakedSprite, type BakedSprite } from '../rendering/SpriteBaker';
@@ -598,7 +597,7 @@ export class EnemySystem {
       if (!e.alive || !e.activated) continue;
       const sx = camera.worldToScreenX(e.x);
       const sy = camera.worldToScreenY(e.y);
-      if (sx < -28 || sx > VIRTUAL_WIDTH + 28) continue;
+      if (sx < -28 || sx > camera.width + 28) continue;
 
       if (e.kind === 'TURRET' || e.kind === 'WALL_CANNON') {
         const base = e.kind === 'WALL_CANNON' ? this.wallCannonBase : this.turretBase;
